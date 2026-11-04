@@ -16,6 +16,7 @@ var failure := ""
 var _epoch := 0
 var _world_contract := ""
 var _canonical_actions := false
+var _action_history := false
 
 func shipping_backend_enabled() -> bool:
 	return SHIPPING_BACKEND_ENABLED
@@ -32,6 +33,7 @@ func bind(trial_node, roster: Array) -> bool:
 	trial = trial_node; _epoch = int(trial.epoch)
 	_world_contract = str(trial._contract)
 	_canonical_actions = bool(trial.canonical_actions)
+	_action_history = bool(trial.action_history)
 	seats = selected.duplicate(true)
 	history.clear(); snapshots.clear(); last_reconciliation = {}; rollback_count = 0; failure = ""
 	_store_snapshot(int(trial.frame))
@@ -124,7 +126,7 @@ func _advance(inputs: Array, confirmed: Array) -> bool:
 func _same_action_binding() -> bool:
 	# A retained history cannot switch between the legacy jab proof and the
 	# canonical-action schema, or silently adopt a different move registry.
-	return trial.epoch == _epoch and trial._contract == _world_contract and trial.canonical_actions == _canonical_actions
+	return trial.epoch == _epoch and trial._contract == _world_contract and trial.canonical_actions == _canonical_actions and trial.action_history == _action_history
 
 func _store_snapshot(frame: int) -> void:
 	snapshots[frame] = trial.capture()
