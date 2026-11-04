@@ -3,6 +3,8 @@ extends Node2D
 ## and canonical jab -> body/shield/Perfect Guard or whiff. No CharacterBody,
 ## PhysicsServer, timers, audio, visual effects, Story writes or network grants.
 ## Both original advance and replay execute these SAME rules/components.
+## Opt-in canonical_actions adds one grounded initiating normal per actor.
+## It does not grant combos/cancels, armor, specials or shipping rollback.
 
 const Runner = preload("res://scripts/combat/move_runner.gd")
 const Guard = preload("res://scripts/combat/perfect_guard.gd")
@@ -15,11 +17,32 @@ const AuraIdentity = preload("res://scripts/combat/aura_identity.gd")
 const AuraScaler = preload("res://scripts/combat/aura_scaler.gd")
 const HitReaction = preload("res://scripts/combat/directional_hit_reaction.gd")
 const Data = preload("res://scripts/data/data_loader.gd")
+const LaunchPredictor = preload("res://scripts/combat/critical_launch_predictor.gd")
 const STEP := 1.0 / 60.0
 const LIMIT := 4096
+const GROUND_COMMANDS := ["attack_neutral", "attack_forward", "attack_up", "attack_down", "attack_dash", "attack_heavy"]
 const ACTOR_FIELDS := ["position", "velocity", "grounded", "floor_normal", "facing", "shield_health", "shielding", "_shield_stun_limit", "_hitstop", "held", "current_input", "attack_count", "activation_contact", "whiffed", "hooks", "damage_percent", "aura", "combo_count", "hitstun_remaining", "_di_strength", "_last_knockback", "_last_hurt_reaction", "_last_hit_result", "air_jumps_left", "_jump_short_hop", "_was_airborne", "_fast_falling", "_air_dodge_used", "_pending_landing_from_attack"]
 const SUPPORTED_STATES := ["idle", "walk", "run", "dash", "attack_startup", "attack_active", "attack_recovery", "shield_start", "shield_hold", "shield_hit", "shield_stun", "jump_squat", "jump", "double_jump", "fall", "fast_fall", "land", "hurt_light", "hurt_heavy", "hitstun", "launched", "tumble"]
 const HURT := ["hurt_light", "hurt_heavy", "hitstun", "launched", "tumble"]
+
+class TimingOnlyFeedback extends Node:
+	var world
+	# HitResolver normally lets CombatFeedback finalize hitstop before damage.
+	# Retain that timing for the admitted normals, without firing any global
+	# audio/VFX/telemetry during prediction or replay. Admission requires the
+	# explicit positive authored feedback value (no guessed tier fallback).
+	func apply_hit(_attacker: Node, _defender: Node, move: Dictionary, info: Dictionary) -> Dictionary:
+		var result := info.duplicate(true)
+		var frames := int(move.feedback.hitstop_frames)
+		result["hitstop_frames"] = 2 if bool(info.get("perfect_guard", false)) else clampi(frames, 2, 4) if bool(info.get("blocked", false)) else frames
+		result["feedback_tier"] = str(move.feedback.get("tier", "light"))
+		if not bool(info.get("blocked", false)):
+			var prediction: Dictionary = LaunchPredictor.evaluate({"position":_defender.global_position,"launch_velocity":info.get("launch",Vector2.ZERO),"blast_zones":world._blast_zones,"remaining_jumps":_defender.air_jumps_left,"recovery_ready":_defender.air_jumps_left > 0,"hitstun_sec":float(frames) / 60.0 + 0.18,"already_past_blast":false})
+			# Critical feedback owns an additional timing/cooldown ledger in the
+			# real scene. Do not silently omit it or invent terminal-world support.
+			if str(prediction.get("tier", "SAFE")) in ["CRITICAL_RECOVERABLE", "NEAR_CERTAIN_KO"]:
+				world.reject("Critical-launch feedback ledger remains outside the initiating-normal contract")
+		return result
 
 class TimelineResolver extends "res://scripts/combat/hit_resolver.gd":
 	var world
@@ -49,6 +72,10 @@ class Actor extends Node2D:
 	var body_variant := ""
 	var data: Dictionary = {}
 	var jab: Dictionary = {}
+	var actions: Dictionary = {}
+	# Immutable command registry is bound into the world contract. The selected
+	# command itself is mutable state and therefore part of every snapshot.
+	var selected_command := ""
 	var body_rect := Rect2()
 	var hurt_rect := Rect2()
 	var run_speed := 0.0
@@ -96,13 +123,14 @@ class Actor extends Node2D:
 	var hooks: Dictionary = {}
 	signal hit_landed(info: Dictionary)
 
-	func setup(owner, index: int, source: Node, source_jab: Dictionary) -> void:
+	func setup(owner, index: int, source: Node, source_jab: Dictionary, source_actions: Dictionary) -> void:
 		world = owner
 		slot = index
 		fighter_id = str(source.fighter_id)
 		body_variant = str(source.model_3d.get_body_variant())
 		data = source.data.duplicate(true)
 		jab = source_jab.duplicate(true)
+		actions = source_actions.duplicate(true)
 		run_speed = float(source.get_run_speed())
 		dash_speed = float(source.get_dash_speed())
 		traction = float(source.get_traction())
@@ -147,7 +175,7 @@ class Actor extends Node2D:
 		return aura
 
 	func stale_repeat_count(_move: String) -> int:
-		# This bounded world accepts exactly ONE initiating jab. No stale
+		# This bounded world accepts exactly ONE initiating action per actor. No stale
 		# history or combo damage is invented for subsequent moves.
 		return 0
 
@@ -192,14 +220,30 @@ class Actor extends Node2D:
 			shielding = str(guard_step.state) in ["shield_start", "shield_hold"]
 			state_machine.enter(str(guard_step.state))
 		var attack_edge := bool(input.attack) and not bool(held.attack)
+		var special_edge := bool(input.get("special", false)) and not bool(held.get("special", false))
 		held = input.duplicate(true)
-		if attack_edge and state_machine.can_attack() and not shielding:
-			if slot != 1 or attack_count != 0 or not grounded:
-				world.reject("Only the one canonical grounded initiating jab is supported")
+		if world.canonical_actions:
+			var heavy_chord := attack_edge and special_edge and grounded and state_machine.can_attack() and not shielding
+			if (bool(input.shield) and bool(input.get("special", false))) or (special_edge and not heavy_chord):
+				world.reject("Special/charge/form actions remain outside the grounded-normal contract")
 				return
+		if world.canonical_actions and attack_edge and States.is_attack_state(state_machine.current_state):
+			world.reject("Follow-up/cancel input requires a subsequent action-history lease")
+			return
+		if attack_edge and state_machine.can_attack() and not shielding:
+			if (not world.canonical_actions and slot != 1) or attack_count != 0 or not grounded:
+				world.reject("Only one grounded initiating action per admitted actor is supported")
+				return
+			var move := jab
+			if world.canonical_actions:
+				selected_command = world.grounded_command(input, special_edge)
+				if not actions.has(selected_command):
+					world.reject("Canonical action requires unsupported mechanics: " + selected_command)
+					return
+				move = actions[selected_command]
 			attack_count += 1
 			activation_contact = false
-			move_runner.start_move(jab, self)
+			move_runner.start_move(move, self)
 			state_machine.enter("attack_startup")
 		if aura > 0.0: aura = AuraScaler.apply_charge_tick(aura, STEP, false, 1.0)
 		integrate_motion()
@@ -252,7 +296,8 @@ class Actor extends Node2D:
 		velocity = MathRules.apply_di(velocity, float(current_input.axis), sy, _di_strength)
 
 	func begin_landing(from_aerial: bool, from_fast_fall: bool = false) -> void:
-		var override := float(jab.get("landing_lag", -1.0)) if attack_count > 0 else -1.0
+		var authored: Dictionary = actions.get(selected_command, jab)
+		var override := float(authored.get("landing_lag", -1.0)) if attack_count > 0 else -1.0
 		if override < 0.0 and _pending_landing_from_attack: override = MathRules.LANDING_LAG_AERIAL
 		state_machine.landing_lag = MathRules.landing_lag_seconds(from_aerial, from_fast_fall, override)
 		_pending_landing_from_attack = false
@@ -329,7 +374,7 @@ class Actor extends Node2D:
 		_last_knockback = velocity; hitstun_remaining = motion.hitstun; _hitstop = motion.hitstop
 		# Validate actual same-world attacker ownership, rather than pretending
 		# a synthetic actor is a Fighter by adding a dummy configure() method.
-		if attacker == world.actors[0] and attacker.world == world:
+		if attacker in world.actors and attacker != self and attacker.world == world:
 			attacker._hitstop = _hitstop * 0.5
 			attacker.combo_count += 1
 			attacker.aura = minf(100.0, float(attacker.aura) + AuraIdentity.on_hit_aura_gain(attacker.fighter_id, str(attacker.data.get("combatTag", ""))))
@@ -346,6 +391,7 @@ class Actor extends Node2D:
 		row["runner"] = move_runner.capture_component_state()
 		row["guard"] = perfect_guard.capture_component_state()
 		row["machine"] = state_machine.capture_component_state()
+		if world.canonical_actions: row["selected_command"] = selected_command
 		return row
 
 	func valid_state(row: Dictionary) -> bool:
@@ -358,8 +404,17 @@ class Actor extends Node2D:
 		if row.damage_percent < 0.0 or row.aura < 0.0 or row.aura > 100.0 or row.combo_count not in [0, 1]: return false
 		if row.hitstun_remaining < 0.0 or row.hitstun_remaining > 4.0 or row._di_strength not in ["light", "medium", "heavy", "launch", "super"]: return false
 		if row.air_jumps_left < 0 or row.air_jumps_left >= int(data.get("maxJumps", 2)): return false
-		if row.facing not in [-1, 1] or row.attack_count < 0 or row.attack_count > 1 or (slot != 1 and row.attack_count != 0): return false
-		if row.shield_health <= 0.0 or row.shield_health > float(data.get("shieldProfile", {}).get("maxHealth", 100.0)) or row._hitstop < -STEP or row._hitstop > 0.1: return false
+		if row.facing not in [-1, 1] or row.attack_count < 0 or row.attack_count > 1 or (not world.canonical_actions and slot != 1 and row.attack_count != 0): return false
+		var admitted: Dictionary = jab
+		if world.canonical_actions:
+			if row.attack_count == 0 and not row.selected_command.is_empty(): return false
+			if row.attack_count == 1 and not actions.has(row.selected_command): return false
+			admitted = actions.get(row.selected_command, {})
+		var maximum_hitstop := 0.1
+		if world.canonical_actions:
+			for actor in world.actors:
+				for move in actor.actions.values(): maximum_hitstop = maxf(maximum_hitstop, MathRules.frames_to_seconds(int(move.feedback.hitstop_frames)))
+		if row.shield_health <= 0.0 or row.shield_health > float(data.get("shieldProfile", {}).get("maxHealth", 100.0)) or row._hitstop < -STEP or row._hitstop > maximum_hitstop: return false
 		if row._shield_stun_limit <= 0.0 or row._shield_stun_limit > 0.25 or not world.valid_input(row.held) or not world.valid_input(row.current_input): return false
 		var bottom: float = row.position.y + body_rect.end.y
 		if bottom > world.platform.position.y + 0.00001: return false
@@ -383,10 +438,10 @@ class Actor extends Node2D:
 		# Nested fields are inspected only AFTER real component schema/type
 		# validation, so malformed records cannot throw halfway through restore.
 		if row.machine.current_state not in SUPPORTED_STATES or row.machine.previous_state not in SUPPORTED_STATES: return false
-		if row.runner.active and row.runner.move_data != jab: return false
-		if not row.runner.move_data.is_empty() and row.runner.move_data != jab: return false
+		if row.runner.active and row.runner.move_data != admitted: return false
+		if not row.runner.move_data.is_empty() and row.runner.move_data != admitted: return false
 		for key in row.runner.hit_targets:
-			if key != str(world.actors[1].get_instance_id()) or typeof(row.runner.hit_targets[key]) != TYPE_BOOL or not row.runner.hit_targets[key]: return false
+			if key != str(world.actors[2 - slot].get_instance_id()) or typeof(row.runner.hit_targets[key]) != TYPE_BOOL or not row.runner.hit_targets[key]: return false
 		return true
 
 	func install_validated(row: Dictionary) -> void:
@@ -395,6 +450,7 @@ class Actor extends Node2D:
 		for key in ACTOR_FIELDS:
 			var value = row[key]
 			set(key, value.duplicate(true) if value is Dictionary or value is Array else value)
+		if world.canonical_actions: selected_command = row.selected_command
 		var restored_runner: bool = move_runner.restore_component_state(row.runner)
 		var restored_guard: bool = perfect_guard.restore_component_state(row.guard)
 		var restored_machine: bool = state_machine.restore_component_state(row.machine)
@@ -412,6 +468,8 @@ var _contract := ""
 var _rules_ratio := 1.0
 var _advancing := false
 var _ready_trial := false
+var canonical_actions := false
+var _blast_zones: Dictionary = {}
 # Trusted local replay transaction. The ticket cannot supply replacement
 # state; abort may reinstall ONLY the origin captured privately by this world.
 var _replay_ticket: RefCounted
@@ -420,17 +478,21 @@ var _replay_origin: Dictionary = {}
 func reject(reason: String) -> void:
 	if failure.is_empty(): failure = reason
 
-func configure_from_live(p: Node, d: Node, stage: Dictionary, epoch_value: int, resolved_jab: Dictionary = {}) -> bool:
-	var accepted := _configure_from_live_impl(p, d, stage, epoch_value, resolved_jab)
+func configure_from_live(p: Node, d: Node, stage: Dictionary, epoch_value: int, resolved_jab: Dictionary = {}, enable_canonical_actions: bool = false) -> bool:
+	var accepted := _configure_from_live_impl(p, d, stage, epoch_value, resolved_jab, enable_canonical_actions)
 	if not accepted: reject("Source configuration is outside the isolated flat-jab trial contract")
 	return accepted
 
-func _configure_from_live_impl(p: Node, d: Node, stage: Dictionary, epoch_value: int, resolved_jab: Dictionary) -> bool:
+func _configure_from_live_impl(p: Node, d: Node, stage: Dictionary, epoch_value: int, resolved_jab: Dictionary, enable_canonical_actions: bool) -> bool:
 	if not is_inside_tree() or _ready_trial or epoch_value <= 0: return false
 	if stage.get("layoutType", "") != "flat" or not stage.get("sidePlatforms", []).is_empty() or stage.get("ledges", true): return false
+	canonical_actions = enable_canonical_actions
 	# An optional retained binding must be byte-for-byte the same resolved jab
 	# obtained through ordinary source input. Callers cannot supply new values.
 	var move: Dictionary = p.move_runner.move_data.duplicate(true) if resolved_jab.is_empty() else resolved_jab.duplicate(true)
+	if canonical_actions and resolved_jab.is_empty():
+		var raw: Dictionary = Data.find_move(p.move_manifest, "jab_1")
+		move = AuraIdentity.apply_to_scaled_move(AuraScaler.apply_to_move(raw, 0.0), str(p.fighter_id), 0.0, str(p.data.get("combatTag", "")))
 	if not resolved_jab.is_empty():
 		if float(p.aura) != 0.0: return false
 		var canonical: Dictionary = Data.find_move(p.move_manifest, "jab_1")
@@ -443,15 +505,24 @@ func _configure_from_live_impl(p: Node, d: Node, stage: Dictionary, epoch_value:
 		# the visual/canonical umbrella label "BASE".
 		var base_id := str(source.get_forms_doc().get("default_form", ""))
 		if source.get_current_form_id() != base_id or source.party_overdrive.state != "BASE": return false
-	# This first proof uses the actual Kaia jab's unit-scale authored box.
-	# Other profile scaling requires the same resolved runtime shape contract.
-	if float(p.data.get("hitHurtProfile", {}).get("hitboxScale", 1.0)) != 1.0: return false
+		# Registry values are resolved at the genuine clean BASE boundary. No
+		# higher aura/form values or used stale/combo history are approximated.
+		if canonical_actions:
+			if float(source.aura) != 0.0 or float(source.damage_percent) != 0.0 or source.combo_count != 0 or source.move_runner.active or not source._recent_move_ids.is_empty() or source._jab_chain != 0: return false
+			if source.state_machine.current_state != "idle" or not source.is_on_floor() or not source.velocity.is_zero_approx() or source.shielding or not source.controls_enabled or source.combat_closed or source.grabbed_by != null or source.grabbed_target != null: return false
+			var base_form: Dictionary = source.get_forms_doc().get("forms", {}).get(base_id, {})
+			if base_form.is_empty() or not base_form.get("move_overrides", {}).is_empty(): return false
+	# Production _update_hitbox_from_move uses the resolved box dimensions
+	# directly; hitHurtProfile.hitboxScale is not applied by that method.
+	# Retain the historical proof's fence, without inventing profile scaling.
+	if not canonical_actions and float(p.data.get("hitHurtProfile", {}).get("hitboxScale", 1.0)) != 1.0: return false
 	if not move.get("self_movement", {}).is_empty() or int(move.get("armor_frames", 0)) > 0: return false
 	if move.get("hitboxes", []).size() != 1 or int(move.get("startup_frames", 0)) <= 0 or int(move.get("active_frames", 0)) <= 0: return false
 	if stage.get("spawnPoints", []).size() != 2: return false
 	var main: Dictionary = stage.get("mainPlatform", {})
 	if not main.has_all(["x", "y", "width", "height"]) or float(main.width) <= 0.0: return false
 	platform = Rect2(Vector2(float(main.x) - float(main.width) * 0.5, float(main.y)), Vector2(float(main.width), float(main.height)))
+	_blast_zones = stage.get("blastZones", LaunchPredictor.DEFAULT_BLAST).duplicate(true)
 	epoch = epoch_value
 	_rules_ratio = float(GameState.damage_ratio)
 	if not is_finite(_rules_ratio) or _rules_ratio <= 0.0: return false
@@ -465,10 +536,12 @@ func _configure_from_live_impl(p: Node, d: Node, stage: Dictionary, epoch_value:
 		if not spawn.has_all(["x", "y"]): return false
 	for i in range(2):
 		var source: Node = p if i == 0 else d
+		var registry := canonical_registry(source.move_manifest, str(source.fighter_id), str(source.data.get("combatTag", ""))) if canonical_actions else {}
+		if canonical_actions and not registry.has("attack_neutral"): return false
 		var actor = Actor.new()
 		actor.name = "TrialActor%d" % (i + 1)
 		add_child(actor)
-		actor.setup(self, i + 1, source, move if i == 0 else {})
+		actor.setup(self, i + 1, source, move if i == 0 else {}, registry)
 		var spawn: Dictionary = stage.spawnPoints[i]
 		# Training owns different spawn roots from stage.spawnPoints. Bind the
 		# actual scene's readonly source x, never invent a per-actor offset or
@@ -478,22 +551,52 @@ func _configure_from_live_impl(p: Node, d: Node, stage: Dictionary, epoch_value:
 	resolver = TimelineResolver.new()
 	resolver.world = self
 	add_child(resolver)
-	_contract = digest({"stage":stage, "actors":actors.map(func(actor): return {"fighter":actor.fighter_id, "body":actor.body_variant, "data":actor.data, "jab":actor.jab, "body_rect":actor.body_rect, "hurt_rect":actor.hurt_rect, "initial_root":actor.position, "run":actor.run_speed, "dash":actor.dash_speed, "traction":actor.traction, "fall_speed":actor.fall_speed, "jump":actor.jump_strength, "air_speed":actor.air_speed, "air_accel":actor.air_accel}), "rules_ratio":_rules_ratio})
+	if canonical_actions:
+		resolver.combat_feedback = TimingOnlyFeedback.new()
+		resolver.combat_feedback.world = self
+		resolver.add_child(resolver.combat_feedback)
+	_contract = digest({"stage":stage, "canonical_actions":canonical_actions, "actors":actors.map(func(actor): return {"fighter":actor.fighter_id, "body":actor.body_variant, "data":actor.data, "jab":actor.jab, "actions":actor.actions, "body_rect":actor.body_rect, "hurt_rect":actor.hurt_rect, "initial_root":actor.position, "run":actor.run_speed, "dash":actor.dash_speed, "traction":actor.traction, "fall_speed":actor.fall_speed, "jump":actor.jump_strength, "air_speed":actor.air_speed, "air_accel":actor.air_accel}), "rules_ratio":_rules_ratio})
 	_ready_trial = true
 	return true
 
 func valid_input(input: Dictionary) -> bool:
-	if input.size() not in [3, 6] or not input.has_all(["axis", "attack", "shield"]): return false
+	if input.size() not in [3, 6, 7] or not input.has_all(["axis", "attack", "shield"]): return false
+	if input.size() == 7 and (not canonical_actions or not input.has("special")): return false
 	if typeof(input.axis) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(input.axis)) or absf(float(input.axis)) > 1.0: return false
 	for key in input:
 		if key == "axis": continue
-		if key not in ["attack", "shield", "jump", "up", "down"] or typeof(input[key]) != TYPE_BOOL: return false
+		if key not in ["attack", "shield", "jump", "up", "down", "special"] or typeof(input[key]) != TYPE_BOOL: return false
 	return input.size() == 3 or input.has_all(["jump", "up", "down"])
 
 func normalize_input(input: Dictionary) -> Dictionary:
 	var result := {"axis":float(input.axis), "attack":bool(input.attack), "shield":bool(input.shield), "jump":false, "up":false, "down":false}
 	for key in ["jump", "up", "down"]: result[key] = bool(input.get(key, false))
+	if canonical_actions: result["special"] = bool(input.get("special", false))
 	return result
+
+static func grounded_command(input: Dictionary, fresh_special: bool) -> String:
+	# Same grounded priority as Fighter._handle_actions/_resolve_attack_command.
+	if fresh_special: return "attack_heavy"
+	if absf(float(input.axis)) > 0.75: return "attack_dash"
+	if bool(input.up): return "attack_up"
+	if bool(input.down): return "attack_down"
+	if absf(float(input.axis)) > 0.3: return "attack_forward"
+	return "attack_neutral"
+
+static func canonical_registry(manifest: Dictionary, fighter: String, tag: String) -> Dictionary:
+	var registry: Dictionary = {}
+	for command in GROUND_COMMANDS:
+		# Only the first neutral is admitted; no fabricated jab-chain selector.
+		var raw: Dictionary = Data.find_move(manifest, "jab_1") if command == "attack_neutral" else Data.find_move_by_input(manifest, command, false)
+		if raw.is_empty(): continue
+		var move: Dictionary = AuraIdentity.apply_to_scaled_move(AuraScaler.apply_to_move(raw, 0.0), fighter, 0.0, tag)
+		if move.get("input_command", "") != command or move.get("grounded_air", "") != "grounded" or move.get("move_type", "") != "melee": continue
+		if move.has("projectile") or move.get("_party_move", false) or move.get("form_override_applied", false): continue
+		if not move.get("self_movement", {}).is_empty() or int(move.get("armor_frames", 0)) > 0 or move.get("hitboxes", []).size() != 1: continue
+		if int(move.get("startup_frames", 0)) <= 0 or int(move.get("active_frames", 0)) <= 0 or int(move.get("recovery_frames", 0)) <= 0: continue
+		if int(move.get("feedback", {}).get("hitstop_frames", 0)) <= 0: continue
+		registry[command] = move.duplicate(true)
+	return registry
 
 func unsupported_overlap(first: Dictionary, second: Dictionary) -> bool:
 	# Grounded neutral pushboxes are not approximated here. Hurt/airborne
@@ -510,7 +613,7 @@ func advance_owned(input_epoch: int, input_frame: int, p1: Dictionary, p2: Dicti
 
 func advance(p1: Dictionary, p2: Dictionary) -> bool:
 	if not _ready_trial or _advancing or not failure.is_empty() or frame >= LIMIT: return false
-	if not valid_input(p1) or not valid_input(p2) or bool(p2.attack): return false
+	if not valid_input(p1) or not valid_input(p2) or (not canonical_actions and bool(p2.attack)): return false
 	if float(GameState.damage_ratio) != _rules_ratio: reject("Prematch damage rules changed"); return false
 	_advancing = true
 	frame += 1
@@ -528,7 +631,7 @@ func advance(p1: Dictionary, p2: Dictionary) -> bool:
 
 func resolve_active(attacker: Node) -> void:
 	if not failure.is_empty(): return
-	var defender = actors[1]
+	var defender = actors[2 - attacker.slot]
 	if not attacker.attack_bounds().intersects(defender.hurt_bounds()): return
 	var info: Dictionary = resolver.resolve(attacker, defender, attacker.move_runner.move_data, attacker.damage_percent)
 	if not info.is_empty(): attacker.activation_contact = true
@@ -544,7 +647,7 @@ func record_whiff(actor: Node) -> void:
 
 func capture() -> Dictionary:
 	assert(_ready_trial and not _advancing)
-	return {"schema":"flat_combat_trial/v2", "world":get_instance_id(), "epoch":epoch, "frame":frame, "contract":_contract, "actors":actors.map(func(actor):return actor.capture()), "events":events.duplicate(true), "contact_sequence":resolver._contact_sequence, "resolver_logs":resolver.recent_logs(), "failure":failure}
+	return {"schema":"flat_combat_trial/v3" if canonical_actions else "flat_combat_trial/v2", "world":get_instance_id(), "epoch":epoch, "frame":frame, "contract":_contract, "actors":actors.map(func(actor):return actor.capture()), "events":events.duplicate(true), "contact_sequence":resolver._contact_sequence, "resolver_logs":resolver.recent_logs(), "failure":failure}
 
 func begin_replay_transaction() -> RefCounted:
 	if not _ready_trial or _advancing or _replay_ticket != null or not failure.is_empty(): return null

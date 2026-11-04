@@ -14,6 +14,8 @@ var last_reconciliation: Dictionary = {}
 var rollback_count := 0
 var failure := ""
 var _epoch := 0
+var _world_contract := ""
+var _canonical_actions := false
 
 func shipping_backend_enabled() -> bool:
 	return SHIPPING_BACKEND_ENABLED
@@ -28,6 +30,8 @@ func bind(trial_node, roster: Array) -> bool:
 		if selected[i].fighter_id != trial_node.actors[i].fighter_id or selected[i].seat_id != i + 1:
 			failure = "seat_actor_identity_mismatch"; return false
 	trial = trial_node; _epoch = int(trial.epoch)
+	_world_contract = str(trial._contract)
+	_canonical_actions = bool(trial.canonical_actions)
 	seats = selected.duplicate(true)
 	history.clear(); snapshots.clear(); last_reconciliation = {}; rollback_count = 0; failure = ""
 	_store_snapshot(int(trial.frame))
@@ -47,6 +51,7 @@ func correct_remote_input(frame: int, remote_seat: int, corrected: Dictionary, i
 	# Peer/session authorization belongs to the real transport adapter. This
 	# API additionally requires its explicit epoch and refuses confirmed rewrite.
 	if trial == null or not failure.is_empty(): return _fail("resim_not_bound")
+	if not _same_action_binding(): return _fail("world_action_binding_changed")
 	if input_epoch != _epoch or trial.epoch != _epoch: return _fail("foreign_or_missing_epoch")
 	if remote_seat not in [0,1] or not trial.valid_input(corrected): return _fail("invalid_owned_input")
 	if frame < 1 or frame > trial.frame or trial.frame-frame > MAX_ROLLBACK_FRAMES: return _fail("outside_retained_window")
@@ -101,7 +106,7 @@ func capture_world() -> Dictionary:
 	return {} if trial == null else trial.capture()
 
 func _advance(inputs: Array, confirmed: Array) -> bool:
-	if trial == null or not failure.is_empty() or trial.epoch != _epoch: return false
+	if trial == null or not failure.is_empty() or not _same_action_binding(): return false
 	for input in inputs:
 		if not trial.valid_input(input): return false
 	var next_frame: int = int(trial.frame)+1
@@ -115,6 +120,11 @@ func _advance(inputs: Array, confirmed: Array) -> bool:
 	while history.size() > MAX_ROLLBACK_FRAMES+SNAPSHOT_INTERVAL+2: history.pop_front()
 	if next_frame % SNAPSHOT_INTERVAL == 0 or next_frame == 1: _store_snapshot(next_frame)
 	return true
+
+func _same_action_binding() -> bool:
+	# A retained history cannot switch between the legacy jab proof and the
+	# canonical-action schema, or silently adopt a different move registry.
+	return trial.epoch == _epoch and trial._contract == _world_contract and trial.canonical_actions == _canonical_actions
 
 func _store_snapshot(frame: int) -> void:
 	snapshots[frame] = trial.capture()

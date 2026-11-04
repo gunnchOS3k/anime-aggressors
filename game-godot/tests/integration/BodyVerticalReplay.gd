@@ -7,11 +7,13 @@ var resolved_jab: Dictionary = {}
 var trial
 var pair_inputs: Array = [{}, {}]
 var parity_rows: Array = []
+var canonical_parity := false
 
 func run() -> void:
 	await process_frame
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--ordinary-output="): output = arg.trim_prefix("--ordinary-output=")
+		if arg == "--canonical-actions": canonical_parity = true
 	if output.is_empty() or not OS.get_user_data_dir().get_file().begins_with("aa-native-"):
 		push_error("Isolated body/vertical profile required"); quit(2); return
 	var campaign = root.get_node("CampaignRuntime")
@@ -27,8 +29,9 @@ func run() -> void:
 	var script = load("res://scripts/net/experimental/flat_combat_trial.gd")
 	trial = script.new(); root.add_child(trial)
 	var stage: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/stages/training-grid.json"))
-	check(trial.configure_from_live(battle.fighter1, battle.fighter2, stage, 822, resolved_jab), "bind_actual_geometry_and_retained_verified_BASE_jab")
+	check(trial.configure_from_live(battle.fighter1, battle.fighter2, stage, 822, resolved_jab, canonical_parity), "bind_actual_geometry_and_retained_verified_BASE_jab")
 	if not trial.failure.is_empty(): evidence.failure = trial.failure; trial.free(); finish(); return
+	check(trial.capture().schema == ("flat_combat_trial/v3" if canonical_parity else "flat_combat_trial/v2"), "explicit_action_mode_snapshot_schema")
 	for actor in [battle.fighter1, battle.fighter2]:
 		actor.hit_resolver.hit_confirmed.connect(func(a,d,info):
 			native_contacts.append({"attacker":a.fighter_id, "defender":d.fighter_id, "info":info.duplicate(true), "velocity":d.velocity, "hitstun":d.hitstun_remaining, "hitstop":d._hitstop, "di":d._di_strength}))
@@ -78,7 +81,7 @@ func run() -> void:
 	trial.free(); trial = null
 	if not await fresh_training(): finish(); return
 	trial = script.new(); root.add_child(trial)
-	check(trial.configure_from_live(battle.fighter1, battle.fighter2, stage, 823, resolved_jab), "fresh_vertical_world_uses_same_verified_source_contract")
+	check(trial.configure_from_live(battle.fighter1, battle.fighter2, stage, 823, resolved_jab, canonical_parity), "fresh_vertical_world_uses_same_verified_source_contract")
 	await physics_frame
 	var jump_history: Array = []
 	var airborne_snapshot: Dictionary = {}
@@ -165,7 +168,7 @@ func fresh_training() -> bool:
 func finish() -> void:
 	keys([])
 	for slot in range(2): set_pair_input(slot, command())
-	var result := {"PASS":failures.is_empty(),"checks":checks,"failures":failures,"evidence":evidence,"scope":"Real public Training CharacterBody actors and isolated owned world, canonical ordinary jab, source contact/DI/hurt and full/double jump/landing. Same-world body/air restore/replay and one changed defensive input. NOT enabled in shipping LAN; no complete world/projectile/grab/edge rollback, active CPU, rendered native/audio/device/art or human acceptance.","HUMAN_ART_APPROVED":false,"RC2_READY":false,"V1_0_0_RELEASE_AUTHORIZED":false}
+	var result := {"PASS":failures.is_empty(),"canonical_actions":canonical_parity,"checks":checks,"failures":failures,"evidence":evidence,"scope":"Real public Training CharacterBody actors and isolated owned world, canonical ordinary jab, source contact/DI/hurt and full/double jump/landing. Same-world body/air restore/replay and one changed defensive input. NOT enabled in shipping LAN; no complete world/projectile/grab/edge rollback, active CPU, rendered native/audio/device/art or human acceptance.","HUMAN_ART_APPROVED":false,"RC2_READY":false,"V1_0_0_RELEASE_AUTHORIZED":false}
 	var file := FileAccess.open(output.path_join("BODY_VERTICAL_REPLAY.json"),FileAccess.WRITE)
 	file.store_string(JSON.stringify(result,"  ")); file.close()
 	print("BODY_VERTICAL_REPLAY ","PASS" if failures.is_empty() else "FAIL"," checks=",checks.size()," failures=",failures)
