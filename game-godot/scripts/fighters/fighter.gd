@@ -385,6 +385,8 @@ func configure(id: String, player_slot: int, cpu_flag: bool, stock_count: int, s
 		remove_meta("story_cosmic_contract")
 	fighter_id = id
 	slot = player_slot
+	# _ready faces the scene default. Slot is assigned here, after that.
+	facing = 1 if slot == 1 else -1
 	# Story and team encounters may have more actors than the two local defaults.
 	# CPU control uses the same action names as human slots.
 	for suffix in ["left", "right", "up", "down", "jump", "attack", "special", "shield", "grab", "dodge", "taunt"]:
@@ -816,7 +818,16 @@ func _handle_actions() -> void:
 	# cannot consume touch/fallback edges before the exact authored resolver.
 	var cancel_edges: Dictionary = {}
 	if _FighterStates.is_attack_state(state_machine.current_state) and move_runner != null and move_runner.active:
-		cancel_edges = {"attack":_read_attack_pressed(),"special":_read_special_pressed(),"grab":_read_grab_pressed()}
+		# Direction is part of this edge sample. A later stick read can miss a
+		# one-frame down chord and fall through to the neutral jab chain.
+		cancel_edges = {
+			"axis": _read_axis(),
+			"up": _read_up(),
+			"down": _read_down(),
+			"attack": _read_attack_pressed(),
+			"special": _read_special_pressed(),
+			"grab": _read_grab_pressed(),
+		}
 		if phase_cancel_remaining > 0.0: cancel_edges["dodge"] = _read_dodge_pressed()
 	# Vesper phase cancel / Juno dash cancel — interrupt recovery when windows are live.
 	if _try_identity_cancel(cancel_edges):
@@ -914,9 +925,16 @@ func _try_authored_attack_cancel(edges: Dictionary = {}) -> bool:
 	var special_pressed: bool = bool(edges.special) if edges.has("special") else _read_special_pressed()
 	# Exclusive public inputs preserve heavy/charge/full-meter chord ownership.
 	var grab_pressed: bool = bool(edges.grab) if edges.has("grab") else _read_grab_pressed()
+	# A released Attack can still report just_pressed on the next sample, after
+	# the down chord is gone. That edge is not this sample's direction.
+	if attack_pressed and remote_controls == null and not _button_held("attack"):
+		attack_pressed = false
 	if int(attack_pressed) + int(special_pressed) + int(grab_pressed) != 1 or aura>=100 or (special_pressed and is_aura_input_held()):return false
 	if grab_pressed and not is_on_floor(): return false
-	var command := "grab" if grab_pressed else _resolve_special_command() if special_pressed else _resolve_attack_command()
+	var axis := float(edges.axis) if edges.has("axis") else _read_axis()
+	var up := bool(edges.up) if edges.has("up") else _read_up()
+	var down := bool(edges.down) if edges.has("down") else _read_down()
+	var command := "grab" if grab_pressed else _resolve_special_command() if special_pressed else _resolve_attack_command_from(axis, up, down)
 	var target: Dictionary={}
 	if command=="attack_neutral" and is_on_floor():
 		target=_DataLoader.find_move(move_manifest,"jab_2" if _jab_chain==1 else "jab_finisher" if _jab_chain==2 else "jab_1")
@@ -943,10 +961,10 @@ func training_play_move(move_id: String, aura_amount: float = -1.0, facing_overr
 	}
 
 func _resolve_attack_command() -> String:
+	return _resolve_attack_command_from(_read_axis(), _read_up(), _read_down())
+
+func _resolve_attack_command_from(axis: float, up: bool, down: bool) -> String:
 	if not is_on_floor():
-		var axis: float = _read_axis()
-		var up: bool = _read_up()
-		var down: bool = _read_down()
 		if up: return "attack_air_up"
 		if down: return "attack_air_down"
 		# Facing-relative aerial: stick with facing = forward air; opposite = back air.
@@ -955,9 +973,6 @@ func _resolve_attack_command() -> String:
 			var stick_forward := (axis > 0.0 and facing > 0) or (axis < 0.0 and facing < 0)
 			return "attack_air_forward" if stick_forward else "attack_air_back"
 		return "attack_air_neutral"
-	var axis: float = _read_axis()
-	var up: bool = _read_up()
-	var down: bool = _read_down()
 	if absf(axis) > 0.75 and is_on_floor():
 		return "attack_dash"
 	if up: return "attack_up"
@@ -2427,10 +2442,18 @@ func input_display() -> String:
 		parts.append("←→" if _read_axis() < 0 else "→")
 	if _read_jump_held():
 		parts.append("J")
-	if _read_attack_pressed():
+	if _observe_action_edge("attack"):
 		parts.append("A")
 	if _read_shield():
 		parts.append("S")
-	if _read_grab_pressed():
+	if _observe_action_edge("grab"):
 		parts.append("G")
 	return " ".join(parts) if parts.size() else "—"
+
+func _observe_action_edge(suffix: String) -> bool:
+	# HUD observation must not latch or consume the edge combat still owns.
+	if remote_controls != null:
+		return remote_controls.just_pressed(suffix)
+	if Input.is_action_just_pressed("p%d_%s" % [slot, suffix]):
+		return true
+	return _button_held(suffix) and not bool(_input_edge_held.get(suffix, false))
