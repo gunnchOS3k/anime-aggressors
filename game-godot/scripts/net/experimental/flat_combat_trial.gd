@@ -20,6 +20,7 @@ const AuraScaler = preload("res://scripts/combat/aura_scaler.gd")
 const HitReaction = preload("res://scripts/combat/directional_hit_reaction.gd")
 const Data = preload("res://scripts/data/data_loader.gd")
 const LaunchPredictor = preload("res://scripts/combat/critical_launch_predictor.gd")
+const ArmorRuntime = preload("res://scripts/combat/aura_special_runtime.gd")
 const STEP := 1.0 / 60.0
 const LIMIT := 4096
 const GROUND_COMMANDS := ["attack_neutral", "attack_forward", "attack_up", "attack_down", "attack_dash", "attack_heavy"]
@@ -37,7 +38,7 @@ class TimingOnlyFeedback extends Node:
 	func apply_hit(_attacker: Node, _defender: Node, move: Dictionary, info: Dictionary) -> Dictionary:
 		var result := info.duplicate(true)
 		var frames := int(move.feedback.hitstop_frames)
-		result["hitstop_frames"] = 2 if bool(info.get("perfect_guard", false)) else clampi(frames, 2, 4) if bool(info.get("blocked", false)) else frames
+		result["hitstop_frames"] = 2 if bool(info.get("perfect_guard", false)) or bool(info.get("armor_block", false)) else clampi(frames, 2, 4) if bool(info.get("blocked", false)) else frames
 		result["feedback_tier"] = str(move.feedback.get("tier", "light"))
 		if not bool(info.get("blocked", false)):
 			var prediction: Dictionary = LaunchPredictor.evaluate({"position":_defender.global_position,"launch_velocity":info.get("launch",Vector2.ZERO),"blast_zones":world._blast_zones,"remaining_jumps":_defender.air_jumps_left,"recovery_ready":_defender.air_jumps_left > 0,"hitstun_sec":float(frames) / 60.0 + 0.18,"already_past_blast":false})
@@ -87,6 +88,7 @@ class Actor extends Node2D:
 	var selected_move_id := ""
 	var selected_aura := 0.0
 	var authored_cancel_history: Array = []
+	var armor_frames_remaining := 0.0
 	var body_rect := Rect2()
 	var hurt_rect := Rect2()
 	var run_speed := 0.0
@@ -144,7 +146,7 @@ class Actor extends Node2D:
 		actions = source_actions.duplicate(true)
 		if world.action_history:
 			manifest = source.move_manifest.duplicate(true)
-			history_moves = world.canonical_history_catalog(manifest, fighter_id, str(data.get("combatTag", "")))
+			history_moves = world.armored_history_catalog(manifest, fighter_id, str(data.get("combatTag", ""))) if world.rook_armor else world.canonical_history_catalog(manifest, fighter_id, str(data.get("combatTag", "")))
 		run_speed = float(source.get_run_speed())
 		dash_speed = float(source.get_dash_speed())
 		traction = float(source.get_traction())
@@ -201,6 +203,10 @@ class Actor extends Node2D:
 	func stamp_runtime_hook(hook: String) -> void:
 		hooks[hook] = true
 
+	func set_armor_frames(seconds: float) -> void:
+		# Identical to Fighter: a new move does not shorten an existing timer.
+		armor_frames_remaining = maxf(armor_frames_remaining, seconds)
+
 	func body_bounds() -> Rect2:
 		return Rect2(position + body_rect.position, body_rect.size)
 
@@ -224,6 +230,7 @@ class Actor extends Node2D:
 		if _hitstop > 0.0:
 			_hitstop -= STEP
 			return
+		if world.rook_armor: ArmorRuntime.tick_fighter(self, STEP)
 		# Same ordering as Fighter: regen, state update/held decay, movement,
 		# guard/action reads, then actual position integration.
 		if not shielding and state_machine.current_state not in ["shield_hold", "shield_start", "shield_break", "shield_stun"]:
@@ -240,7 +247,7 @@ class Actor extends Node2D:
 			cancel_edges = sample_history_edges(raw_edges)
 		var shield_edge := bool(input.shield) and not bool(held.shield)
 		var grounded_guard := grounded and velocity.y >= 0.0
-		var guard_allowed := not (world.action_history and bool(input.shield) and bool(input.get("special",false)))
+		var guard_allowed: bool = not (world.action_history and bool(input.shield) and bool(input.get("special",false)))
 		var guard_step: Dictionary = Outcome.guard_transition(state_machine.current_state, bool(input.shield), shield_edge, grounded_guard, guard_allowed, not state_machine.can_attack())
 		if str(guard_step.state) != state_machine.current_state:
 			if bool(guard_step.begin_parry): perfect_guard.begin()
@@ -253,7 +260,7 @@ class Actor extends Node2D:
 			handle_history_actions(raw_edges, cancel_edges)
 			if not world.failure.is_empty(): return
 		elif world.canonical_actions:
-			var heavy_chord := attack_edge and special_edge and grounded and state_machine.can_attack() and not shielding
+			var heavy_chord: bool = attack_edge and special_edge and grounded and state_machine.can_attack() and not shielding
 			if (bool(input.shield) and bool(input.get("special", false))) or (special_edge and not heavy_chord):
 				world.reject("Special/charge/form actions remain outside the grounded-normal contract")
 				return
@@ -325,6 +332,7 @@ class Actor extends Node2D:
 		var move := resolved_history_move(move_id, aura)
 		if command == "attack_neutral": _jab_chain = _jab_chain + 1 if _jab_chain < 2 else 0
 		selected_command = command; selected_move_id = move_id; selected_aura = aura
+		if world.rook_armor: ArmorRuntime.begin_move_armor(self, move)
 		_recent_move_ids.append(move_id)
 		if _recent_move_ids.size() > 8: _recent_move_ids.pop_front()
 		attack_count += 1; activation_contact = false; whiffed = false
@@ -408,7 +416,13 @@ class Actor extends Node2D:
 		if next.x + body_rect.position.x < world.platform.position.x or next.x + body_rect.end.x > world.platform.end.x:
 			world.reject("Platform edges/ledges remain unsupported by this candidate")
 			return
-		if velocity.y >= 0.0 and bottom <= world.platform.position.y + 0.00001 and next.y + body_rect.end.y >= world.platform.position.y:
+		# Rook's fractional body dimensions exposed float32 Vector2 rounding:
+		# recomputing its bottom in scalar space could falsely unground a root
+		# already snapped to this SAME flat plane. Compare representable roots;
+		# no plane/shape/range change or larger tolerance. Legacy proofs retained.
+		var floor_root := Vector2(0.0, world.platform.position.y - body_rect.end.y).y
+		var crosses: bool = position.y <= floor_root and next.y >= floor_root if world.rook_armor else bottom <= world.platform.position.y + 0.00001 and next.y + body_rect.end.y >= world.platform.position.y
+		if velocity.y >= 0.0 and crosses:
 			next.y = world.platform.position.y - body_rect.end.y
 			velocity.y = 0.0; grounded = true; floor_normal = Vector2.UP
 		else:
@@ -447,6 +461,14 @@ class Actor extends Node2D:
 		if combat_closed or invincible or grabbed_by != null: return
 		_last_hit_result = info.duplicate(true)
 		_last_knockback = info.get("launch", Vector2.ZERO)
+		if bool(info.get("armor_block", false)):
+			if not world.rook_armor:
+				world.reject("Armor contact requires the explicit armor contract"); return
+			# Production returns before damage, state, velocity and hitstop writes.
+			# Feedback's two frames are metadata, not mechanical armor hitstop.
+			stamp_runtime_hook("passive_armor")
+			hit_landed.emit(info)
+			return
 		if shielding or state_machine.current_state in ["shield_hold", "shield_hit"]:
 			var result: Dictionary = Outcome.shield_contact(shield_health, float(info.get("shield_damage", 0.0)), false, int(info.get("shield_stun_frames", 0)))
 			if result.state != "shield_hit":
@@ -495,6 +517,7 @@ class Actor extends Node2D:
 			for key in HISTORY_FIELDS:
 				var value = get(key)
 				row[key] = value.duplicate(true) if value is Dictionary or value is Array else value
+		if world.rook_armor: row["armor_frames_remaining"] = armor_frames_remaining
 		return row
 
 	func valid_state(row: Dictionary) -> bool:
@@ -503,6 +526,11 @@ class Actor extends Node2D:
 		for key in baseline:
 			if not row.has(key) or typeof(row[key]) != typeof(baseline[key]): return false
 		if not world.finite_value(row): return false
+		if world.rook_armor:
+			var maximum_armor := 0.0
+			for move in history_moves.values(): maximum_armor = maxf(maximum_armor, float(move.get("armor_frames",0)) / 60.0)
+			if row.armor_frames_remaining < 0.0 or row.armor_frames_remaining > maximum_armor: return false
+			if row.attack_count == 0 and row.armor_frames_remaining != 0.0: return false
 		if row.floor_normal != (Vector2.UP if row.grounded else Vector2.ZERO): return false
 		if row.damage_percent < 0.0 or row.aura < 0.0 or row.aura > 100.0: return false
 		if row.combo_count < 0 or row.combo_count > (row.attack_count if world.action_history else 1): return false
@@ -525,8 +553,12 @@ class Actor extends Node2D:
 		if row.shield_health <= 0.0 or row.shield_health > float(data.get("shieldProfile", {}).get("maxHealth", 100.0)) or row._hitstop < -STEP or row._hitstop > maximum_hitstop: return false
 		if row._shield_stun_limit <= 0.0 or row._shield_stun_limit > 0.25 or not world.valid_input(row.held) or not world.valid_input(row.current_input): return false
 		var bottom: float = row.position.y + body_rect.end.y
-		if bottom > world.platform.position.y + 0.00001: return false
-		if row.grounded and absf(bottom - world.platform.position.y) > 0.00001: return false
+		if world.rook_armor:
+			var floor_root := Vector2(0.0, world.platform.position.y - body_rect.end.y).y
+			if row.position.y > floor_root or (row.grounded and row.position.y != floor_root): return false
+		else:
+			if bottom > world.platform.position.y + 0.00001: return false
+			if row.grounded and absf(bottom - world.platform.position.y) > 0.00001: return false
 		if row.position.x + body_rect.position.x < world.platform.position.x or row.position.x + body_rect.end.x > world.platform.end.x: return false
 		# Production validators execute on detached shadow COMPONENTS bound to
 		# this same actor; they cannot mutate this actor or emit live callbacks.
@@ -597,6 +629,7 @@ class Actor extends Node2D:
 			for key in HISTORY_FIELDS:
 				var value = row[key]
 				set(key, value.duplicate(true) if value is Dictionary or value is Array else value)
+		if world.rook_armor: armor_frames_remaining = row.armor_frames_remaining
 		var restored_runner: bool = move_runner.restore_component_state(row.runner)
 		var restored_guard: bool = perfect_guard.restore_component_state(row.guard)
 		var restored_machine: bool = state_machine.restore_component_state(row.machine)
@@ -616,6 +649,7 @@ var _advancing := false
 var _ready_trial := false
 var canonical_actions := false
 var action_history := false
+var rook_armor := false
 var _blast_zones: Dictionary = {}
 # Trusted local replay transaction. The ticket cannot supply replacement
 # state; abort may reinstall ONLY the origin captured privately by this world.
@@ -625,17 +659,19 @@ var _replay_origin: Dictionary = {}
 func reject(reason: String) -> void:
 	if failure.is_empty(): failure = reason
 
-func configure_from_live(p: Node, d: Node, stage: Dictionary, epoch_value: int, resolved_jab: Dictionary = {}, enable_canonical_actions: bool = false, enable_action_history: bool = false) -> bool:
-	var accepted := _configure_from_live_impl(p, d, stage, epoch_value, resolved_jab, enable_canonical_actions, enable_action_history)
+func configure_from_live(p: Node, d: Node, stage: Dictionary, epoch_value: int, resolved_jab: Dictionary = {}, enable_canonical_actions: bool = false, enable_action_history: bool = false, enable_rook_armor: bool = false) -> bool:
+	var accepted := _configure_from_live_impl(p, d, stage, epoch_value, resolved_jab, enable_canonical_actions, enable_action_history, enable_rook_armor)
 	if not accepted: reject("Source configuration is outside the isolated flat-jab trial contract")
 	return accepted
 
-func _configure_from_live_impl(p: Node, d: Node, stage: Dictionary, epoch_value: int, resolved_jab: Dictionary, enable_canonical_actions: bool, enable_action_history: bool) -> bool:
+func _configure_from_live_impl(p: Node, d: Node, stage: Dictionary, epoch_value: int, resolved_jab: Dictionary, enable_canonical_actions: bool, enable_action_history: bool, enable_rook_armor: bool) -> bool:
 	if not is_inside_tree() or _ready_trial or epoch_value <= 0: return false
 	if enable_action_history and not enable_canonical_actions: return false
+	if enable_rook_armor and not enable_action_history: return false
 	if stage.get("layoutType", "") != "flat" or not stage.get("sidePlatforms", []).is_empty() or stage.get("ledges", true): return false
 	canonical_actions = enable_canonical_actions
 	action_history = enable_action_history
+	rook_armor = enable_rook_armor
 	# An optional retained binding must be byte-for-byte the same resolved jab
 	# obtained through ordinary source input. Callers cannot supply new values.
 	var move: Dictionary = p.move_runner.move_data.duplicate(true) if resolved_jab.is_empty() else resolved_jab.duplicate(true)
@@ -707,7 +743,7 @@ func _configure_from_live_impl(p: Node, d: Node, stage: Dictionary, epoch_value:
 		resolver.combat_feedback = TimingOnlyFeedback.new()
 		resolver.combat_feedback.world = self
 		resolver.add_child(resolver.combat_feedback)
-	_contract = digest({"stage":stage, "canonical_actions":canonical_actions, "action_history":action_history, "actors":actors.map(func(actor): return {"fighter":actor.fighter_id, "body":actor.body_variant, "data":actor.data, "jab":actor.jab, "actions":actor.actions, "manifest":actor.manifest, "history_moves":actor.history_moves, "body_rect":actor.body_rect, "hurt_rect":actor.hurt_rect, "initial_root":actor.position, "run":actor.run_speed, "dash":actor.dash_speed, "traction":actor.traction, "fall_speed":actor.fall_speed, "jump":actor.jump_strength, "air_speed":actor.air_speed, "air_accel":actor.air_accel}), "rules_ratio":_rules_ratio})
+	_contract = digest({"stage":stage, "canonical_actions":canonical_actions, "action_history":action_history, "rook_armor":rook_armor, "actors":actors.map(func(actor): return {"fighter":actor.fighter_id, "body":actor.body_variant, "data":actor.data, "jab":actor.jab, "actions":actor.actions, "manifest":actor.manifest, "history_moves":actor.history_moves, "body_rect":actor.body_rect, "hurt_rect":actor.hurt_rect, "initial_root":actor.position, "run":actor.run_speed, "dash":actor.dash_speed, "traction":actor.traction, "fall_speed":actor.fall_speed, "jump":actor.jump_strength, "air_speed":actor.air_speed, "air_accel":actor.air_accel}), "rules_ratio":_rules_ratio})
 	_ready_trial = true
 	return true
 
@@ -743,10 +779,10 @@ static func special_command(input: Dictionary) -> String:
 	if absf(float(input.axis)) > 0.3: return "special_forward"
 	return "special_neutral"
 
-static func supported_ground_normal(move: Dictionary) -> bool:
+static func supported_ground_normal(move: Dictionary, allow_authored_armor: bool = false) -> bool:
 	if move.get("grounded_air", "") != "grounded" or move.get("move_type", "") != "melee": return false
 	if move.has("projectile") or move.get("_party_move", false) or move.get("form_override_applied", false): return false
-	if not move.get("self_movement", {}).is_empty() or int(move.get("armor_frames", 0)) > 0 or move.get("hitboxes", []).size() != 1: return false
+	if not move.get("self_movement", {}).is_empty() or (int(move.get("armor_frames", 0)) > 0 and not allow_authored_armor) or move.get("hitboxes", []).size() != 1: return false
 	if int(move.get("startup_frames", 0)) <= 0 or int(move.get("active_frames", 0)) <= 0 or int(move.get("recovery_frames", 0)) <= 0: return false
 	return int(move.get("feedback", {}).get("hitstop_frames", 0)) > 0
 
@@ -769,6 +805,15 @@ static func canonical_history_catalog(manifest: Dictionary, fighter: String, tag
 		if raw.is_empty(): continue
 		var move: Dictionary = AuraIdentity.apply_to_scaled_move(AuraScaler.apply_to_move(raw, 0.0), fighter, 0.0, tag)
 		if move.get("input_command", "") == "attack_neutral" and supported_ground_normal(move): catalog[move_id] = move
+	return catalog
+
+static func armored_history_catalog(manifest: Dictionary, fighter: String, tag: String) -> Dictionary:
+	var catalog := canonical_history_catalog(manifest, fighter, tag)
+	if fighter != "rook-ironside": return catalog
+	for raw in manifest.get("moves", []):
+		if str(raw.get("input_command", "")) not in GROUND_COMMANDS: continue
+		var move: Dictionary = AuraIdentity.apply_to_scaled_move(AuraScaler.apply_to_move(raw, 0.0), fighter, 0.0, tag)
+		if int(move.get("armor_frames",0)) > 0 and supported_ground_normal(move, true): catalog[str(move.move_id)] = move
 	return catalog
 
 func unsupported_overlap(first: Dictionary, second: Dictionary) -> bool:
@@ -811,7 +856,7 @@ func resolve_active(attacker: Node) -> void:
 	if not info.is_empty(): attacker.activation_contact = true
 
 func record_contact_intent(info: Dictionary) -> void:
-	if str(info.get("contact_result", "")) not in ["shield", "parry", "hit"]:
+	if str(info.get("contact_result", "")) not in (["shield", "parry", "hit", "armor"] if rook_armor else ["shield", "parry", "hit"]):
 		reject("Resolver produced an unsupported contact")
 		return
 	events.append(info.duplicate(true))
@@ -821,7 +866,7 @@ func record_whiff(actor: Node) -> void:
 
 func capture() -> Dictionary:
 	assert(_ready_trial and not _advancing)
-	return {"schema":"flat_combat_trial/v4" if action_history else "flat_combat_trial/v3" if canonical_actions else "flat_combat_trial/v2", "world":get_instance_id(), "epoch":epoch, "frame":frame, "contract":_contract, "actors":actors.map(func(actor):return actor.capture()), "events":events.duplicate(true), "contact_sequence":resolver._contact_sequence, "resolver_logs":resolver.recent_logs(), "failure":failure}
+	return {"schema":"flat_combat_trial/v5" if rook_armor else "flat_combat_trial/v4" if action_history else "flat_combat_trial/v3" if canonical_actions else "flat_combat_trial/v2", "world":get_instance_id(), "epoch":epoch, "frame":frame, "contract":_contract, "actors":actors.map(func(actor):return actor.capture()), "events":events.duplicate(true), "contact_sequence":resolver._contact_sequence, "resolver_logs":resolver.recent_logs(), "failure":failure}
 
 func begin_replay_transaction() -> RefCounted:
 	if not _ready_trial or _advancing or _replay_ticket != null or not failure.is_empty(): return null
@@ -850,7 +895,9 @@ func _restore_record(record: Dictionary, maximum_frame: int) -> bool:
 	if not finite_value(record) or record.frame < 0 or record.frame > maximum_frame or record.frame > LIMIT or record.actors.size() != 2 or record.events.size() > LIMIT or record.contact_sequence < 0 or record.contact_sequence > LIMIT or record.resolver_logs.size() > 24 or not record.failure.is_empty(): return false
 	var ids: Dictionary = {}
 	for event in record.events:
-		if typeof(event) != TYPE_DICTIONARY or event.get("timeline_epoch", -1) != epoch or typeof(event.get("gameplay_frame")) != TYPE_INT or event.gameplay_frame < 1 or event.gameplay_frame > record.frame or typeof(event.get("combat_event_id")) != TYPE_STRING or event.combat_event_id.is_empty() or ids.has(event.combat_event_id) or event.get("contact_result", "") not in ["shield", "parry", "hit", "whiff"]: return false
+		if typeof(event) != TYPE_DICTIONARY or event.get("timeline_epoch", -1) != epoch or typeof(event.get("gameplay_frame")) != TYPE_INT or event.gameplay_frame < 1 or event.gameplay_frame > record.frame or typeof(event.get("combat_event_id")) != TYPE_STRING or event.combat_event_id.is_empty() or ids.has(event.combat_event_id) or event.get("contact_result", "") not in (["shield", "parry", "hit", "whiff", "armor"] if rook_armor else ["shield", "parry", "hit", "whiff"]): return false
+		if event.get("contact_result", "") == "armor":
+			if not bool(event.get("armor_block",false)) or not bool(event.get("blocked",false)) or float(event.get("damage",-1.0)) != 0.0 or event.get("launch",Vector2.ONE) != Vector2.ZERO or float(event.get("shield_damage",-1.0)) != 0.0: return false
 		ids[event.combat_event_id] = true
 	for line in record.resolver_logs:
 		if typeof(line) != TYPE_STRING: return false
