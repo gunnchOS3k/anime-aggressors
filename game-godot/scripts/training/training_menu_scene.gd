@@ -1,5 +1,4 @@
 extends "res://scripts/ui/console_menu_base.gd"
-const _DataLoader = preload("res://scripts/data/data_loader.gd")
 
 @onready var dummy_option: OptionButton = %DummyBehavior
 @onready var p1_option: OptionButton = %P1Fighter
@@ -18,7 +17,7 @@ func _ready() -> void:
 	# Doing this in the battle after those choices would overwrite the setup.
 	if str(GameState.mode) != "training":
 		GameState.begin_training()
-	_roster = _DataLoader.roster_ids()
+	_roster = GameState.training_roster_ids()
 	_stages = GameState.production_stage_ids()
 	if _stages.is_empty():
 		_stages = ["training-grid", "skyline-arena"]
@@ -59,8 +58,7 @@ func _fill_fighter_options(opt: OptionButton) -> void:
 	if opt == null:
 		return
 	for id in _roster:
-		var d: Dictionary = _DataLoader.load_fighter(id)
-		opt.add_item(d.get("displayName", id))
+		opt.add_item(GameState.public_fighter_name(str(id)))
 
 
 func _body_option(row: Node, selected: String) -> OptionButton:

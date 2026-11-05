@@ -377,7 +377,7 @@ func _build_grid() -> void:
 		var arch_l := tile.get_node_or_null("VBox/ArchetypeLabel") as Label
 		var sil := tile.get_node_or_null("VBox/Silhouette") as Control
 		if name_l:
-			name_l.text = str(profile.display_name)
+			name_l.text = GameState.public_fighter_name(id)
 		if arch_l:
 			arch_l.text = str(profile.select_archetype)
 		if sil and sil.has_method("configure"):

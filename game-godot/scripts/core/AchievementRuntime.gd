@@ -197,6 +197,9 @@ func browser_entries() -> Array:
 		if hidden and not got:
 			title = "???"
 			desc = "Hidden achievement"
+		if GameState != null:
+			title = GameState.redact_locked_copy(title)
+			desc = GameState.redact_locked_copy(desc)
 		out.append({
 			"id": id,
 			"title": title,
@@ -213,6 +216,12 @@ func browser_entries() -> Array:
 
 func drain_notifications() -> Array:
 	var pending: Array = _state["notifications"].duplicate(true)
+	if GameState != null:
+		for item in pending:
+			if item is Dictionary:
+				for key in item.keys():
+					if item[key] is String:
+						item[key] = GameState.redact_locked_copy(str(item[key]))
 	_state["notifications"] = []
 	_persist()
 	return pending

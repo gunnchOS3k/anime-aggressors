@@ -155,7 +155,7 @@ func _refresh_access_labels() -> void:
 	if _career_label:
 		_career_label.text = "Career W-L-M: %d-%d-%d  |  Unlocks: %d fighters / %d stages" % [
 			GameState.career_wins, GameState.career_losses, GameState.career_matches,
-			GameState.unlocked_fighters.size() if GameState.unlocked_fighters.size() > 0 else GameState.roster_ids().size(),
+			GameState.collection_fighter_count(),
 			GameState.unlocked_stages.size() if GameState.unlocked_stages.size() > 0 else GameState.production_stage_ids().size(),
 		]
 

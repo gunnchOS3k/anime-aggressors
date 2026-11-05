@@ -130,7 +130,10 @@ func _physics_process(_delta: float) -> void:
 					scene._replay_picker.select(i); _press_button(scene,"Replay Selected Encounter"); return
 			failures.append("Replay chapter was not earned: "+str(replay_nodes[replay_index])); _finish(); return
 		if CampaignRuntime.progress["routes"][route_id]["completed"].size() >= max_nodes:
-			if route_id == "kaia-windrow" and (CampaignRuntime.route_available("sevenfold-convergence") or CampaignRuntime.progress["yin_unlocked"]): failures.append("Kaia alone unlocked Convergence/cosmic")
+			if route_id == "kaia-windrow" and CampaignRuntime.route_available("sevenfold-convergence"): failures.append("Kaia alone unlocked Convergence")
+			var kaia_entry: Dictionary = CampaignRuntime.progress["routes"][route_id]
+			var kaia_full := bool(kaia_entry.get("complete", false)) and bool(kaia_entry.get("earned", false))
+			if route_id == "kaia-windrow" and not kaia_full and bool(CampaignRuntime.progress.get("yin_unlocked", false)): failures.append("Incomplete Kaia unlocked Yin and Yang")
 			if route_id == "kaia-windrow" and CampaignRuntime.progress["routes"][route_id]["complete"]:
 				action_delay=0; _press_button(scene,"Next Route")
 				navigation={"next_route_button_used":true,"selected_after":CampaignRuntime.progress["selected_route"]}

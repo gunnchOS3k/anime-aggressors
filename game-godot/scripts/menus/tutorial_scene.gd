@@ -30,9 +30,11 @@ func _refresh() -> void:
 		step_label.text = "Step %d/%d — %s" % [idx + 1, STEPS.size(), step.get("title", "")]
 	if status_label:
 		var first := "First-run path active.\n" if GameState.first_run_pending else ""
-		status_label.text = "%s%s\n\nComplete steps in the guided battle, or skip to Mode Select.\nNOT Alpha exit — tutorial is Alpha depth." % [
+		var roster_line := ", ".join(GameState.training_roster_labels())
+		status_label.text = "%s%s\n\nPractice roster: %s\nComplete steps in the guided battle, or skip to Mode Select.\nNOT Alpha exit — tutorial is Alpha depth." % [
 			first,
 			step.get("hint", ""),
+			roster_line,
 		]
 
 

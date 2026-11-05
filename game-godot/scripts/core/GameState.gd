@@ -623,9 +623,91 @@ func selectable_roster_ids(allow_review: bool = true) -> Array:
 	var campaign_runtime := get_node_or_null("/root/CampaignRuntime")
 	var review := allow_review and OS.is_debug_build() and OS.get_environment("AA_V1_ROUTE_REVIEW") == "1"
 	if review:
+		# Route review can browse the public nine. It does not reveal the secret fighter.
 		return ids
 	var selected := []
 	for id in ids:
 		if id not in ["yin", "yang"] or (campaign_runtime != null and bool(campaign_runtime.progress.get(str(id) + "_unlocked", false))):
 			selected.append(id)
+	if secret_tenth_persisted() or dev_rosamere_preview():
+		selected.append("rosamere")
 	return selected
+
+
+func training_roster_ids() -> Array:
+	return selectable_roster_ids(false)
+
+
+func dev_rosamere_preview() -> bool:
+	return OS.is_debug_build() and OS.get_environment("AA_ROSAMERE_DEV_OVERRIDE") == "1"
+
+
+func secret_tenth_persisted() -> bool:
+	## The profile fighter list in aa_save.cfg is not a story claim.
+	var campaign_runtime := get_node_or_null("/root/CampaignRuntime")
+	return campaign_runtime != null and bool(campaign_runtime.progress.get("rosamere_unlocked", false))
+
+
+func public_fighter_name(id: String) -> String:
+	if str(id) == "rosamere":
+		if secret_tenth_persisted() or dev_rosamere_preview():
+			return "Rosamere"
+		return "Fighter"
+	var data := load_fighter(id)
+	var named := str(data.get("displayName", ""))
+	if named.is_empty():
+		return str(id)
+	return named
+
+
+func training_roster_labels() -> PackedStringArray:
+	var labels := PackedStringArray()
+	for id in training_roster_ids():
+		labels.append(public_fighter_name(str(id)))
+	return labels
+
+
+func loading_tip_text() -> String:
+	var surfaces = load("res://scripts/story/secret_roster_surfaces.gd")
+	return str(surfaces.loading_status(secret_tenth_persisted()))
+
+
+func redact_locked_copy(text: String) -> String:
+	var surfaces = load("res://scripts/story/secret_roster_surfaces.gd")
+	return str(surfaces.redact(text, secret_tenth_persisted()))
+
+
+func replay_public_label(meta: Dictionary) -> String:
+	var surfaces = load("res://scripts/story/secret_roster_surfaces.gd")
+	var roster: Array = meta.get("roster", []) if meta.get("roster") is Array else []
+	return str(surfaces.replay_public_label(roster, Callable(self, "public_fighter_name"), secret_tenth_persisted(), bool(meta.get("guest_brought_secret", false))))
+
+
+func collection_fighter_count() -> int:
+	var seen := {}
+	var count := 0
+	for id in unlocked_fighters:
+		var fighter_id := str(id)
+		if fighter_id == "rosamere" or fighter_id.is_empty() or seen.has(fighter_id):
+			continue
+		seen[fighter_id] = true
+		count += 1
+	if count == 0:
+		count = roster_ids().size()
+	if secret_tenth_persisted() and not seen.has("rosamere"):
+		count += 1
+	return count
+
+
+func random_opponent_id(seed_index: int) -> String:
+	var pool := training_roster_ids()
+	if pool.is_empty():
+		return "ember-vale"
+	var index := seed_index % pool.size()
+	if index < 0:
+		index += pool.size()
+	return str(pool[index])
+
+
+func cpu_opponent_ids() -> Array:
+	return training_roster_ids()

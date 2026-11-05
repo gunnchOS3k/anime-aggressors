@@ -54,6 +54,11 @@ static func create_record(match_meta: Dictionary, frames: Array, story_checkpoin
 	if not fields.is_empty():
 		rec["story_checkpoint"] = fields
 		rec["story_integrity"] = story_checkpoint_token(str(fields["cursor"]), int(fields["stocks"]), float(fields["damage_percent"]))
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		var game_state := (loop as SceneTree).root.get_node_or_null("GameState")
+		if game_state != null and game_state.has_method("replay_public_label"):
+			rec["public_label"] = game_state.call("replay_public_label", match_meta)
 	return rec
 
 

@@ -3,6 +3,8 @@ class_name Vxp2GlyphStrip
 
 ## Touch / controller glyph foundation for player chrome footers.
 
+const _Brand = preload("res://scripts/vxp2/vxp2_brand.gd")
+
 static func attach(parent: Control, actions: Array = ["confirm", "back"]) -> HBoxContainer:
 	if parent == null:
 		return null
@@ -19,7 +21,7 @@ static func attach(parent: Control, actions: Array = ["confirm", "back"]) -> HBo
 	row.offset_bottom = -24
 	row.offset_left = 24
 	for action in actions:
-		var tex: Texture2D = Vxp2Brand.glyph_texture(str(action))
+		var tex: Texture2D = _Brand.glyph_texture(str(action))
 		if tex == null:
 			continue
 		var icon := TextureRect.new()
@@ -34,8 +36,8 @@ static func attach(parent: Control, actions: Array = ["confirm", "back"]) -> HBo
 		wrap.add_child(icon)
 		var lbl := Label.new()
 		lbl.text = str(action).capitalize()
-		lbl.add_theme_font_size_override("font_size", Vxp2Brand.TYPE_META)
-		lbl.add_theme_color_override("font_color", Vxp2Brand.COLOR_HC_FG if Vxp2Brand.high_contrast_active() else Vxp2Brand.COLOR_MUTED)
+		lbl.add_theme_font_size_override("font_size", _Brand.TYPE_META)
+		lbl.add_theme_color_override("font_color", _Brand.COLOR_HC_FG if _Brand.high_contrast_active() else _Brand.COLOR_MUTED)
 		wrap.add_child(lbl)
 		row.add_child(wrap)
 	parent.add_child(row)

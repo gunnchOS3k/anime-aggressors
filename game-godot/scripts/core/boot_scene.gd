@@ -40,7 +40,7 @@ func _ready() -> void:
 	if SceneRouter.skip_boot_title:
 		_enter_main_menu_immediate()
 		return
-	_roster = GameState.roster_ids() if GameState else []
+	_roster = GameState.selectable_roster_ids(false) if GameState else []
 	_build_visuals()
 	_start_ambient_motion()
 	await _preload_resources()
@@ -185,7 +185,7 @@ func _show_cameo(index: int) -> void:
 		if _cameo_model.has_method("set_aura_level"):
 			_cameo_model.set_aura_level(2)
 	if _cameo_name:
-		_cameo_name.text = str(data.get("displayName", id))
+		_cameo_name.text = GameState.public_fighter_name(id) if GameState else str(data.get("displayName", id))
 	if _cameo_line:
 		_cameo_line.text = str(life.get("line", ""))
 	# Ambient background shift toward fighter identity
@@ -213,7 +213,7 @@ func _preload_resources() -> void:
 	if PRELOAD_PATHS.is_empty():
 		return
 	_progress.visible = true
-	_status.text = "Loading fighters and stages..."
+	_status.text = GameState.loading_tip_text() if GameState else "Loading fighters and stages..."
 	for i in PRELOAD_PATHS.size():
 		var path: String = PRELOAD_PATHS[i]
 		if ResourceLoader.exists(path):

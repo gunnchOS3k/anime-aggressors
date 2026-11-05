@@ -156,7 +156,12 @@ func _refresh() -> void:
 	_action.disabled = _scene_pending or node.is_empty() or not bool(node.get("implemented", false))
 	if entry["complete"]:
 		_status.text = "Route complete · Six perspectives integrated"
-		_body.text = "Choose another Prismatic Route." if id != "sevenfold-convergence" else "Sevenfold Convergence complete. Yin and Yang are playable."
+		if id == "sevenfold-convergence":
+			_body.text = "Sevenfold Convergence complete."
+		elif id == "kaia-windrow" and bool(entry.get("earned", false)) and bool(CampaignRuntime.progress.get("yin_unlocked", false)):
+			_body.text = "The Green Between is complete. Yin and Yang are selectable."
+		else:
+			_body.text = "Choose another Prismatic Route."
 		if not entry.get("earned", false): _body.text = "Review run complete. Earned Story unlocks require ordinary playable encounters."
 	_action.text = "Continue Scene" if node.get("kind") == "INTERACTIVE_DIALOGUE" else "Play Encounter"
 	_replay_picker.clear()

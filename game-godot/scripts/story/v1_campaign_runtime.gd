@@ -6,6 +6,7 @@ extends Node
 const DATA_PATH := "res://data/story/v1_campaign.json"
 const SAVE_PATH := "user://anime_v1_campaign.json"
 const SCHEMA := "anime_v1.progress.v2"
+const Contract = preload("res://scripts/story/v1_progression_contract.gd")
 
 const APPROVED_FIRST_LOSS := {"kaia-windrow":"rook-ironside", "ember-vale":"nix-calder", "rook-ironside":"juno-spark", "juno-spark":"orion-vell", "nix-calder":"vesper-nyx", "orion-vell":"kaia-windrow", "vesper-nyx":"ember-vale"}
 
@@ -20,6 +21,8 @@ var _save_key := PackedByteArray()
 var save_path: String = SAVE_PATH
 var watch_route_id := "kaia-windrow"
 var watch_presentation := "female"
+var _loaded_legacy_cosmic := false
+var _reveal_session: Dictionary = {}
 
 
 func _ready() -> void:
@@ -43,7 +46,10 @@ func new_progress() -> Dictionary:
 	for route in campaign.get("routes", []):
 		routes[str(route["id"])] = {"cursor": str(route["nodes"][0]["id"]), "completed": [], "receipts": {}, "recruited": [], "essence": 0, "essence_fighters": [], "released": [], "form": "BASE", "complete": false, "earned": false}
 	return {"schema": SCHEMA, "canon_decision": campaign.get("canon_decision", ""), "selected_route": "kaia-windrow", "presentation": "female",
-		"routes": routes, "gray_routes": [], "review_gray_routes": [], "yin_unlocked": false, "yang_unlocked": false}
+		"routes": routes, "gray_routes": [], "review_gray_routes": [], "yin_unlocked": false, "yang_unlocked": false,
+		"rosamere_unlocked": false, "entitlements": Contract.blank_entitlements(), "variation_bonuses": {},
+		"secret_reveal": Contract.blank_reveal(),
+		"prerequisite_sets": {"version": Contract.PREREQUISITE_SET_VERSION, "rosamere_routes": Contract.ROSAMERE_ROUTES.duplicate(), "yin_yang_routes": [Contract.YIN_YANG_ROUTE]}}
 
 
 func _key() -> PackedByteArray:
@@ -67,6 +73,8 @@ func load_progress() -> void:
 	var envelope := _read_json(save_path)
 	progress = new_progress()
 	_save_key = PackedByteArray()
+	_loaded_legacy_cosmic = false
+	_reveal_session = {}
 	var payload: Variant = envelope.get("payload", "")
 	var saved := {}
 	if payload is String and not payload.is_empty() and not _key().is_empty():
@@ -90,7 +98,7 @@ func load_progress() -> void:
 			var entry: Variant = saved.get("routes", {}).get(id, {}) if saved.get("routes") is Dictionary else {}
 			if not entry is Dictionary or not entry.get("completed", []) is Array or not entry.get("receipts", {}) is Dictionary:
 				continue
-			if id == "sevenfold-convergence" and progress["gray_routes"].size() != 7 and not (route_review_enabled() and progress["review_gray_routes"].size() == 7):
+			if id == "sevenfold-convergence" and _spectral_earned_ids().size() != Contract.SPECTRAL_ROUTES.size() and not (route_review_enabled() and progress["review_gray_routes"].size() == 7):
 				continue
 			var index := 0
 			for node in route_data(id).get("nodes", []):
@@ -108,6 +116,19 @@ func load_progress() -> void:
 			_rebuild_cursor(id)
 		var selected := str(saved.get("selected_route", "kaia-windrow"))
 		if route_available(selected): progress["selected_route"] = selected
+		_loaded_legacy_cosmic = bool(saved.get("yin_unlocked", false)) and bool(saved.get("yang_unlocked", false)) and not saved.has("entitlements") and not saved.has("prerequisite_sets")
+		var reveal: Variant = saved.get("secret_reveal", {})
+		if reveal is Dictionary and bool(reveal.get("presented", false)):
+			progress["secret_reveal"]["presented"] = true
+		var ent: Variant = saved.get("entitlements", {})
+		if ent is Dictionary and ent.get("rosamere") is Dictionary:
+			var rosa: Dictionary = ent["rosamere"]
+			var stamped := str(rosa.get("prerequisite_set_version", ""))
+			if bool(rosa.get("earned", false)) and Contract.has_set(stamped):
+				progress["entitlements"]["rosamere"]["prerequisite_set_version"] = stamped
+				progress["entitlements"]["rosamere"]["routes"] = Contract.routes_for_version(stamped)
+				progress["secret_reveal"]["presented"] = true
+		_rebuild_unlocks()
 	elif not envelope.is_empty():
 		last_error = "Unverified or legacy save retained. Authenticated Story encounters must be replayed."
 	_restore_checkpoint_document(saved)
@@ -174,7 +195,7 @@ func route_available(id: String) -> bool:
 	if id == "kaia-windrow":
 		return true
 	if id == "sevenfold-convergence":
-		return progress.get("gray_routes", []).size() == 7 or (route_review_enabled() and progress.get("review_gray_routes", []).size() == 7)
+		return _spectral_earned_ids().size() == Contract.SPECTRAL_ROUTES.size() or (route_review_enabled() and progress.get("review_gray_routes", []).size() == 7)
 	return "kaia-windrow" in progress.get("gray_routes", []) or route_review_enabled()
 
 
@@ -342,7 +363,8 @@ func _rebuild_cursor(id: String) -> void:
 		if node.has("recruit"): entry["recruited"].append(node["recruit"])
 		if node.has("first_loss"): entry["essence_fighters"].append(node["first_loss"])
 		var receipt: Dictionary = entry["receipts"].get(str(node["id"]), {})
-		if node.get("kind") == "STORY_BATTLE": earned = earned and bool(receipt.get("qualifying", false))
+		if node.get("kind") == "STORY_BATTLE":
+			earned = earned and bool(receipt.get("qualifying", false)) and not _earned_writes_blocked()
 		for fid in receipt.get("objective_evidence", {}).get("released", []):
 			if fid not in entry["released"]: entry["released"].append(fid)
 			if fid not in entry["essence_fighters"]: entry["essence_fighters"].append(fid)
@@ -353,6 +375,52 @@ func _rebuild_cursor(id: String) -> void:
 	_rebuild_unlocks()
 
 
+func _route_earned(id: String) -> bool:
+	return Contract.route_is_earned(progress.get("routes", {}), id)
+
+
+func _spectral_earned_ids() -> Array:
+	var ids: Array = []
+	for id in Contract.SPECTRAL_ROUTES:
+		if _route_earned(id):
+			ids.append(id)
+	return ids
+
+
+func _earned_writes_blocked() -> bool:
+	# Review, eval, and the dev preview may display a session. They do not mint receipts.
+	if route_review_enabled():
+		return true
+	if GameState != null and GameState.battle_eval_mode:
+		return true
+	if OS.get_environment("AA_ROSAMERE_DEV_OVERRIDE") == "1":
+		return true
+	return false
+
+
+func _prior_rosamere() -> Dictionary:
+	var entitlements: Variant = progress.get("entitlements", {})
+	if entitlements is Dictionary and entitlements.get("rosamere") is Dictionary:
+		return entitlements["rosamere"]
+	return {}
+
+
+func rosamere_required_route_ids() -> Array:
+	var prior := _prior_rosamere()
+	var stamped := str(prior.get("prerequisite_set_version", ""))
+	var presented := bool(progress.get("secret_reveal", {}).get("presented", false)) or bool(prior.get("earned", false))
+	if presented and Contract.has_set(stamped):
+		return Contract.requirement_for_earned_stamp(stamped)
+	return Contract.ROSAMERE_ROUTES.duplicate()
+
+
+func _rosamere_routes_satisfied() -> bool:
+	for id in rosamere_required_route_ids():
+		if not _route_earned(str(id)):
+			return false
+	return true
+
+
 func _rebuild_unlocks() -> void:
 	progress["gray_routes"] = []
 	progress["review_gray_routes"] = []
@@ -360,11 +428,101 @@ func _rebuild_unlocks() -> void:
 		var entry: Dictionary = progress["routes"][id]
 		if entry["complete"] and entry["essence"] == 6 and entry["form"] == "PRISMATIC_GRAY":
 			progress["review_gray_routes"].append(id)
-			if entry["earned"]: progress["gray_routes"].append(id)
-	var convergence: Dictionary = progress["routes"].get("sevenfold-convergence", {})
-	var cosmic: bool = progress["gray_routes"].size() == 7 and convergence.get("earned", false)
+			if entry["earned"]:
+				progress["gray_routes"].append(id)
+	var kaia_earned := _route_earned(Contract.YIN_YANG_ROUTE)
+	var legacy_sevenfold := _loaded_legacy_cosmic and _route_earned("sevenfold-convergence") and _spectral_earned_ids().size() == Contract.SPECTRAL_ROUTES.size()
+	var cosmic := (kaia_earned or legacy_sevenfold) and not _earned_writes_blocked()
+	var cosmic_source := ""
+	if cosmic and legacy_sevenfold:
+		cosmic_source = "legacy_sevenfold_qualified_route"
+	elif cosmic and kaia_earned:
+		cosmic_source = "kaia-windrow:full_qualified_route"
 	progress["yin_unlocked"] = cosmic
 	progress["yang_unlocked"] = cosmic
+	var prior := _prior_rosamere()
+	var stamped := str(prior.get("prerequisite_set_version", ""))
+	var presented_flag := bool(progress.get("secret_reveal", {}).get("presented", false))
+	var routes_ok := _rosamere_routes_satisfied()
+	var grant_rosa := presented_flag and routes_ok and not _earned_writes_blocked()
+	var rosa_source := "final_secret_revelation" if grant_rosa else ""
+	var entitlements := Contract.blank_entitlements()
+	entitlements["yin"] = Contract.fighter_entitlement("yin", cosmic, cosmic_source)
+	entitlements["yang"] = Contract.fighter_entitlement("yang", cosmic, cosmic_source)
+	entitlements["rosamere"] = Contract.fighter_entitlement("rosamere", grant_rosa, rosa_source, stamped)
+	if not grant_rosa and presented_flag and Contract.has_set(stamped):
+		entitlements["rosamere"]["prerequisite_set_version"] = stamped
+		entitlements["rosamere"]["routes"] = Contract.routes_for_version(stamped)
+	progress["entitlements"] = entitlements
+	progress["variation_bonuses"] = Contract.variation_bonuses(progress.get("routes", {}))
+	var reveal: Dictionary = progress.get("secret_reveal", Contract.blank_reveal())
+	reveal["id"] = Contract.FINAL_REVEAL_ID
+	reveal["eligible"] = routes_ok
+	reveal["available"] = routes_ok
+	reveal["script_status"] = "MISSING_APPROVED_REVEAL_SCRIPT"
+	reveal["copy_status"] = "NOT_OWNER_APPROVED"
+	reveal["body"] = ""
+	progress["secret_reveal"] = reveal
+	progress["rosamere_unlocked"] = grant_rosa
+	progress["prerequisite_sets"] = {
+		"version": Contract.PREREQUISITE_SET_VERSION,
+		"rosamere_routes": Contract.ROSAMERE_ROUTES.duplicate(),
+		"yin_yang_routes": [Contract.YIN_YANG_ROUTE],
+	}
+
+
+func recompute_earned_progress() -> void:
+	for id in progress.get("routes", {}).keys():
+		_rebuild_cursor(str(id))
+
+
+func note_watch_playback(route_id: String) -> bool:
+	if not route_data(route_id).is_empty():
+		watch_route_id = route_id
+	return false
+
+
+func note_side_mode(_mode_id: String) -> bool:
+	## Training, Unbound, tutorials, and other side modes do not persist Rosamere.
+	return false
+
+
+func note_rejected_reveal_hook(node_id: String) -> bool:
+	if node_id == Contract.REJECTED_REVEAL_HOOK:
+		return false
+	return Contract.hint_can_unlock({"id": node_id, "fighter_hint": "rosamere", "copy_status": "STUB_OWNER_REVIEW"})
+
+
+func begin_secret_reveal() -> bool:
+	if _earned_writes_blocked() or not _rosamere_routes_satisfied():
+		return false
+	_reveal_session = {"id": Contract.FINAL_REVEAL_ID}
+	return true
+
+
+func abandon_secret_reveal() -> void:
+	_reveal_session = {}
+
+
+func acknowledge_secret_reveal() -> bool:
+	if _earned_writes_blocked():
+		return false
+	if str(_reveal_session.get("id", "")) != Contract.FINAL_REVEAL_ID:
+		return false
+	if not _rosamere_routes_satisfied():
+		_reveal_session = {}
+		return false
+	if str(progress.get("entitlements", {}).get("rosamere", {}).get("prerequisite_set_version", "")).is_empty():
+		progress["entitlements"]["rosamere"]["prerequisite_set_version"] = Contract.PREREQUISITE_SET_VERSION
+	progress["secret_reveal"]["presented"] = true
+	progress["secret_reveal"]["script_status"] = "MISSING_APPROVED_REVEAL_SCRIPT"
+	progress["secret_reveal"]["copy_status"] = "NOT_OWNER_APPROVED"
+	progress["secret_reveal"]["body"] = ""
+	_reveal_session = {}
+	_rebuild_unlocks()
+	if not bool(progress.get("rosamere_unlocked", false)):
+		return false
+	return save_progress()
 
 
 func acknowledge_scene(expected_node_id: String = "", expected_route_id: String = "") -> bool:
