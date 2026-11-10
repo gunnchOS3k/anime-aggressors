@@ -117,6 +117,8 @@ def run(scope="all"):
                 ("private-input-confirmation", "tests/integration/PrivateInputConfirmation.gd", "PRIVATE_INPUT_CONFIRMATION.json"),
                 ("flat-combat-replay", "tests/integration/FlatCombatReplay.gd", "FLAT_COMBAT_REPLAY.json"),
                 ("body-vertical-replay", "tests/integration/BodyVerticalReplay.gd", "BODY_VERTICAL_REPLAY.json"),
+                ("airborne-knockback-resim", "tests/integration/AirborneKnockbackResim.gd", "AIRBORNE_KNOCKBACK_RESIM.json"),
+                ("delayed-input-snapshot-resim", "tests/integration/DelayedInputSnapshotResim.gd", "DELAYED_INPUT_SNAPSHOT_RESIM.json"),
                 ("training-controls", "tests/integration/TrainingControls.gd", "TRAINING_CONTROLS.json"),
             ]
             if scope == "inputs":

@@ -493,6 +493,17 @@ func note_rejected_reveal_hook(node_id: String) -> bool:
 	return Contract.hint_can_unlock({"id": node_id, "fighter_hint": "rosamere", "copy_status": "STUB_OWNER_REVIEW"})
 
 
+func final_record_available() -> bool:
+	return not _earned_writes_blocked() and _rosamere_routes_satisfied()
+
+
+func open_final_record() -> bool:
+	# One user-facing step. No dialogue body. A replay keeps the same grant.
+	if not begin_secret_reveal():
+		return false
+	return acknowledge_secret_reveal()
+
+
 func begin_secret_reveal() -> bool:
 	if _earned_writes_blocked() or not _rosamere_routes_satisfied():
 		return false

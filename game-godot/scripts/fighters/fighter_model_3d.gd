@@ -412,6 +412,22 @@ func _try_load_golden_slice(fighter_data: Dictionary) -> Dictionary:
 	}
 
 
+func _imported_cache_ready(res_path: String) -> bool:
+	var import_path := res_path + ".import"
+	if not FileAccess.file_exists(import_path):
+		return false
+	var text := FileAccess.get_file_as_string(import_path)
+	var marker := "path=\""
+	var at := text.find(marker)
+	if at < 0:
+		return false
+	var start := at + marker.length()
+	var end := text.find("\"", start)
+	if end <= start:
+		return false
+	return FileAccess.file_exists(text.substr(start, end - start))
+
+
 func _try_load_collectible(fighter_data: Dictionary) -> Dictionary:
 	var model_path := "res://assets/characters/collectible_v1/%s/%s/%s.glb" % [_fighter_id, _body_variant, str(fighter_data.get("collectible_review_form", "BASE"))]
 	_controls_document_8d.clear()
@@ -426,11 +442,13 @@ func _try_load_collectible(fighter_data: Dictionary) -> Dictionary:
 	if not FileAccess.file_exists(model_path) and not ResourceLoader.exists(model_path):
 		return {"source": "MISSING", "loaded": false}
 	var instance: Node = null
-	if ResourceLoader.exists(model_path):
+	# Select portraits read this collectible GLB. Use the imported scene only
+	# when that cache exists; otherwise read the authored file directly.
+	if _imported_cache_ready(model_path):
 		var resource = load(model_path)
 		if resource is PackedScene:
 			instance = (resource as PackedScene).instantiate()
-	if instance == null:
+	if instance == null and FileAccess.file_exists(model_path):
 		var doc := GLTFDocument.new()
 		var state := GLTFState.new()
 		if doc.append_from_file(model_path, state) != OK:

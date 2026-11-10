@@ -233,11 +233,19 @@ func get_grab_acting_report() -> Dictionary:
 	return result
 
 
+func _touch_pressed(slot: int, action: String) -> bool:
+	var tree := Engine.get_main_loop()
+	if tree == null or not (tree is SceneTree):
+		return false
+	var tim = (tree as SceneTree).root.get_node_or_null("/root/TouchInputManager")
+	return tim != null and tim.has_method("is_touch_pressed") and bool(tim.is_touch_pressed(slot, action))
+
+
 func _grab_escape_allowed(state: String) -> bool:
 	if not is_instance_valid(_runtime_fighter) or state not in [_FighterStates.IDLE, _FighterStates.FALL]:return false
 	if _runtime_fighter._transform_match_closed or not _reciprocal_grab_role().is_empty() or absf(_runtime_fighter._read_axis()) > .001:return false
 	for suffix in ["attack", "special", "jump", "grab", "shield", "dodge", "taunt"]:
-		var held := Input.is_action_pressed("p%d_%s" % [_runtime_fighter.slot, suffix]) or TouchInputManager.is_touch_pressed(_runtime_fighter.slot, suffix)
+		var held := Input.is_action_pressed("p%d_%s" % [_runtime_fighter.slot, suffix]) or _touch_pressed(_runtime_fighter.slot, suffix)
 		var was := bool(_grab_escape_buttons.get(suffix, false))
 		_grab_escape_buttons[suffix] = held
 		if held and not was:return false
@@ -270,7 +278,7 @@ func begin_grab_escape() -> void:
 	# Snapshot the final mash press without consuming its input edge. Only a new
 	# action interrupts the presentation; the existing escape impulse is retained.
 	for suffix in ["attack", "special", "jump", "grab", "shield", "dodge", "taunt"]:
-		_grab_escape_buttons[suffix] = Input.is_action_pressed("p%d_%s" % [_runtime_fighter.slot, suffix]) or TouchInputManager.is_touch_pressed(_runtime_fighter.slot, suffix)
+		_grab_escape_buttons[suffix] = Input.is_action_pressed("p%d_%s" % [_runtime_fighter.slot, suffix]) or _touch_pressed(_runtime_fighter.slot, suffix)
 	var state := str(_runtime_fighter.state_machine.current_state)
 	if not _grab_escape_allowed(state):_clear_grab_escape("new_action_or_movement");return
 	_grab_escape_clip = clip
@@ -346,8 +354,18 @@ func play_for_state(state: String, move: Dictionary = {}, standalone_preview := 
 		var landing := _grab_acting_clip("throw_landing")
 		if not landing.is_empty():clip = landing;_throw_landing_active = true
 	elif not reacting and state not in [_FighterStates.FALL, _FighterStates.FAST_FALL]:_throw_reaction_pending = false
-	var directional_id := move_id+("_left" if _visual_facing==-1 else "")
-	if action_state and _player.has_animation("combat_choreography/"+directional_id): clip=directional_id
+	# Prefer canonical alias (tilt_forward etc.) over raw move_id when both exist.
+	# Facing-left variants of the alias win; move_id is last-resort identity.
+	var left_suffix := "_left" if _visual_facing == -1 else ""
+	var directional_alias := clip + left_suffix if not clip.is_empty() else ""
+	var directional_id := move_id + left_suffix
+	if action_state:
+		if not directional_alias.is_empty() and _player.has_animation("combat_choreography/" + directional_alias):
+			clip = directional_alias
+		elif not clip.is_empty() and _player.has_animation("combat_choreography/" + clip):
+			pass
+		elif _player.has_animation("combat_choreography/" + directional_id):
+			clip = directional_id
 	if clip.is_empty() or not _loaded_clips.has(clip):
 		clip = _fallback_clip(state, move_id)
 	var play_key := _animation_play_key(clip)
@@ -608,7 +626,9 @@ func _process(delta: float) -> void:
 			_clear_grab_escape("completed_or_interrupted")
 			if not state.is_empty():play_for_state(state)
 	if _synchronize_landing(): return
-	if _player != null and is_instance_valid(_player) and _player.has_animation_library("authored_studies") and not _move_synchronized and not _locomotion_synchronized and not presentation_frozen:
+	# Move sync is driven only by a bound runtime fighter's synchronize_move; unbound models self-advance.
+	var move_clock_owned := _move_synchronized and is_instance_valid(_runtime_fighter)
+	if _player != null and is_instance_valid(_player) and _player.has_animation_library("authored_studies") and not move_clock_owned and not _locomotion_synchronized and not presentation_frozen:
 		_player.advance(delta)
 	_blend_neutral_return(delta)
 	_correct_support_knees()
@@ -641,12 +661,24 @@ func synchronize_move(frame: int,move: Dictionary) -> void:
 	# presentation belongs to the reciprocal pair rather than that old action.
 	if is_instance_valid(_runtime_fighter) and _runtime_fighter.state_machine.current_state == _FighterStates.GRAB_HOLD and not _reciprocal_grab_role().is_empty():return
 	if is_instance_valid(_runtime_fighter) and _runtime_fighter.state_machine.current_state == _FighterStates.GRAB_WHIFF and str(move.get("move_id", "")) == "grab":return
-	var directional_id := str(move.get("move_id",""))+("_left" if _visual_facing==-1 else "")
+	var left_suffix := "_left" if _visual_facing == -1 else ""
+	var gameplay_mid := str(move.get("move_id", ""))
+	var visual_mid := str(move.get("visual_move_id", ""))
+	if visual_mid.is_empty():
+		visual_mid = _MoveResolver.canonical_clip_for_move_id(gameplay_mid)
+	if visual_mid.is_empty():
+		visual_mid = gameplay_mid
+	var directional_id := visual_mid + left_suffix
 	var key := "combat_choreography/"+directional_id
-	if not _player.has_animation(key): key = "authored_studies/"+str(move.get("move_id",""))
+	if not _player.has_animation(key):
+		directional_id = gameplay_mid + left_suffix
+		key = "combat_choreography/"+directional_id
+	if not _player.has_animation(key): key = "authored_studies/"+visual_mid
+	if not _player.has_animation(key): key = "authored_studies/"+gameplay_mid
 	if not _player.has_animation(key): return
 	_move_synchronized = true
 	if _player.current_animation != key: _player.play(key,0)
+	_active_clip = directional_id if _loaded_clips.has(directional_id) else visual_mid
 	if _private_moves.has(directional_id):
 		# Exactly one saved full-body pose; no older arm/posture/support overlays.
 		_attack_support_exchange.clear(); _authored_transition.clear()
@@ -655,6 +687,10 @@ func synchronize_move(frame: int,move: Dictionary) -> void:
 		return
 	var visual_frame := float(frame)
 	var mid := directional_id
+	if key.begins_with("combat_choreography/") and not _choreography_timing.has(mid) and _choreography_timing.has(gameplay_mid + left_suffix):
+		mid = gameplay_mid + left_suffix
+	elif key.begins_with("combat_choreography/") and not _choreography_timing.has(mid) and _choreography_timing.has(gameplay_mid):
+		mid = gameplay_mid
 	if key.begins_with("combat_choreography/") and _choreography_timing.has(mid):
 		var clip: Dictionary = _choreography_timing[mid]
 		var actual_start := maxi(1,int(move.get("startup_frames",clip.startup_frames)))
@@ -720,7 +756,13 @@ func _load_combat_choreography(model_root: Node3D) -> void:
 	_load_grab_acting_overlay(library)
 	for mid in _MoveResolver.move_id_to_clip_table():
 		var alias: String = str(_MoveResolver.move_id_to_clip_table()[mid])
-		if library.has_animation(mid) and not library.has_animation(alias): library.add_animation(alias,library.get_animation(mid)); _loaded_clips[alias]=true
+		if library.has_animation(mid) and not library.has_animation(alias):
+			library.add_animation(alias, library.get_animation(mid))
+			_loaded_clips[alias] = true
+		if _choreography_timing.has(mid) and not _choreography_timing.has(alias):
+			_choreography_timing[alias] = _choreography_timing[mid]
+		if _choreography_timing.has(mid + "_left") and not _choreography_timing.has(alias + "_left"):
+			_choreography_timing[alias + "_left"] = _choreography_timing[mid + "_left"]
 	for alias in {"hurt_light_front":"hurt_light","hurt_light_back":"hurt_light","launch_horizontal":"launched","launch_vertical":"launched"}:
 		var source: String = str({"hurt_light_front":"hurt_light","hurt_light_back":"hurt_light","launch_horizontal":"launched","launch_vertical":"launched"}[alias])
 		if not library.has_animation(alias): library.add_animation(alias,library.get_animation(source)); _loaded_clips[alias]=true

@@ -2,6 +2,9 @@ extends "res://scripts/ui/console_menu_base.gd"
 
 signal _scene_settled
 
+const _RosamerePresentation = preload("res://scripts/visual/rosamere_form_presentation.gd")
+const _A11y = preload("res://scripts/ui/accessibility_surface.gd")
+
 var _status: Label
 var _body: Label
 var _route_picker: OptionButton
@@ -10,6 +13,7 @@ var _replay_picker: OptionButton
 var _action: Button
 var _back_button: Button
 var _stop_scene: Button
+var _rosamere_hook_label: Label
 var _chapter_controls: Array[BaseButton] = []
 var _scene_pending := false
 var _scene_request := 0
@@ -19,6 +23,7 @@ var _replay_generation := -1
 var _watch_picker: OptionButton
 var _watch_button: Button
 var _watch_route_owner := ""
+var _final_record: Button
 
 
 func _ready() -> void:
@@ -26,7 +31,17 @@ func _ready() -> void:
 	GameState.mode = "versus"
 	_build_ui()
 	_refresh()
+	_apply_digital_a11y()
 	_action.grab_focus()
+
+
+func _apply_digital_a11y() -> Dictionary:
+	## AA-RTM-009 digital Story surface polish — not owner a11y device matrix.
+	return _A11y.polish_menu_surface(self, "story_campaign", {
+		"RoutePicker": "Story route picker",
+		"OpenFinalRecord": "Open the final record",
+		"RosamereStoryPresentationHook": "Rosamere Story presentation honesty",
+	})
 
 
 func _build_ui() -> void:
@@ -76,6 +91,9 @@ func _build_ui() -> void:
 	row.add_theme_constant_override("separation", 12)
 	host.add_child(row)
 	_action = _button(row, "Play Encounter", _on_action)
+	_final_record = _button(row, "Open Final Record", _on_open_final_record)
+	_final_record.name = "OpenFinalRecord"
+	_final_record.visible = false
 	_button(row, "Resume Save", _on_continue)
 	_button(row, "New Campaign", _on_new_game)
 	_button(row, "Next Route", _on_next_route)
@@ -107,6 +125,11 @@ func _build_ui() -> void:
 	if CampaignRuntime.route_review_enabled():
 		notice.text += "\nOpening routes are accessible for review; Gray and cosmic unlocks require completed campaigns."
 	host.add_child(notice)
+	_rosamere_hook_label = Label.new()
+	_rosamere_hook_label.name = "RosamereStoryPresentationHook"
+	_rosamere_hook_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rosamere_hook_label.visible = false
+	host.add_child(_rosamere_hook_label)
 
 
 func _button(row: Node, text: String, handler: Callable) -> Button:
@@ -123,7 +146,9 @@ func _refresh() -> void:
 	# A failed settings write rolls progress back; Resume Save can also
 	# restore a different presentation. Show the authoritative saved value.
 	if _presentation_picker != null:
+		_presentation_picker.set_block_signals(true)
 		_presentation_picker.select(1 if CampaignRuntime.progress["presentation"] == "male" else 0)
+		_presentation_picker.set_block_signals(false)
 	for control in _chapter_controls:
 		if control != _back_button and control != _stop_scene:
 			control.disabled = _scene_pending
@@ -133,10 +158,12 @@ func _refresh() -> void:
 	# Subsequent refreshes preserve an explicitly chosen preview variation.
 	if id != _watch_route_owner and _watch_picker != null:
 		_watch_route_owner = id
+		_watch_picker.set_block_signals(true)
 		for index in _watch_picker.item_count:
 			if str(_watch_picker.get_item_metadata(index)) == id:
 				_watch_picker.select(index)
 				break
+		_watch_picker.set_block_signals(false)
 	var route: Dictionary = CampaignRuntime.route_data(id)
 	var node: Dictionary = CampaignRuntime.current_node()
 	if title_label:
@@ -145,7 +172,9 @@ func _refresh() -> void:
 		var route_id := str(_route_picker.get_item_metadata(index))
 		_route_picker.set_item_disabled(index, not CampaignRuntime.route_available(route_id))
 		if route_id == id:
+			_route_picker.set_block_signals(true)
 			_route_picker.select(index)
+			_route_picker.set_block_signals(false)
 	var entry: Dictionary = CampaignRuntime.progress["routes"][id]
 	_status.text = "%s\nChapters completed: %d · Allies recruited: %d · Essences: %d" % [
 		node.get("title", ""), entry["completed"].size(), entry["recruited"].size(), entry["essence"]]
@@ -164,12 +193,51 @@ func _refresh() -> void:
 			_body.text = "Choose another Prismatic Route."
 		if not entry.get("earned", false): _body.text = "Review run complete. Earned Story unlocks require ordinary playable encounters."
 	_action.text = "Continue Scene" if node.get("kind") == "INTERACTIVE_DIALOGUE" else "Play Encounter"
+	var record_open := CampaignRuntime.final_record_available()
+	var record_kept := bool(CampaignRuntime.progress.get("secret_reveal", {}).get("presented", false))
+	if _final_record != null:
+		_final_record.visible = record_open
+		_final_record.disabled = _scene_pending or not record_open
+		_final_record.text = "Final record kept" if record_kept else "Open Final Record"
+	if record_open and not record_kept:
+		_body.text += "\nEight qualified Story routes are complete. Open the final record to keep it on this profile."
+	elif record_open:
+		_body.text += "\nThe final record is already kept on this profile."
 	_replay_picker.clear()
 	for chapter in route.get("nodes", []):
 		if str(chapter["id"]) in entry["completed"]:
 			_replay_picker.add_item(str(chapter["title"]))
 			_replay_picker.set_item_metadata(_replay_picker.item_count - 1, str(chapter["id"]))
 	_replay_picker.disabled = _scene_pending or _replay_picker.item_count == 0
+	_refresh_rosamere_story_presentation(node)
+
+
+func _refresh_rosamere_story_presentation(node: Dictionary) -> void:
+	## Cursor presentation surface for Rosamere Story hooks / choreography stubs.
+	## Honesty: choreography ≠ HUMAN_ART; does not rewrite HitResolver/rollback.
+	if _rosamere_hook_label == null:
+		return
+	var contract: Dictionary = _RosamerePresentation.story_integration_contract(node)
+	if not bool(contract.get("story_surface", false)):
+		_rosamere_hook_label.visible = false
+		_rosamere_hook_label.text = ""
+		return
+	var familiar: Dictionary = _RosamerePresentation.presentation_card_for_form("FAMILIAR_ROSE")
+	var bloom: Dictionary = _RosamerePresentation.choreography_stub_for_form("FIRST_BLOOM")
+	var gray: Dictionary = _RosamerePresentation.domain_honesty_surface("prismatic_gray")
+	_rosamere_hook_label.visible = true
+	_rosamere_hook_label.text = "Rosamere three-form presentation · %s · choreography (%s) ≠ HUMAN_ART · Yin/Yang/Puppet/Gray honesty · HitResolver untouched" % [
+		str(familiar.get("presentation_line", "three-form cards authored")),
+		str(bloom.get("transform_beat", "first_dawn")),
+	]
+	if str(gray.get("presentation_line", "")) != "":
+		_rosamere_hook_label.text += "\n" + str(gray.get("presentation_line", ""))
+	_A11y.label_control(
+		_rosamere_hook_label,
+		"Rosamere Story presentation honesty",
+		"Three-form cosmology stub. Digital SR label — not device matrix pass."
+	)
+	_A11y.apply_reduce_motion_to_label(_rosamere_hook_label)
 
 
 func _on_new_game() -> void:
@@ -185,6 +253,13 @@ func _on_new_game() -> void:
 			confirm.queue_free())
 	add_child(confirm)
 	confirm.popup_centered()
+
+
+func _on_open_final_record() -> void:
+	if _scene_pending or _final_record == null or not _final_record.visible:
+		return
+	CampaignRuntime.open_final_record()
+	_refresh()
 
 
 func _on_continue() -> void:

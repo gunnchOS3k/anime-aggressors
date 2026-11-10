@@ -35,8 +35,8 @@ func _run() -> void:
 	await _locked_profile()
 	_partial_kaia_does_not_unlock()
 	_full_kaia_unlocks_pair()
-	_variations_and_sevenfold()
-	_rosamere_reveal()
+	await _variations_and_sevenfold()
+	await _rosamere_reveal()
 	_migrations()
 	_blocked_writers()
 	_scope_records()
@@ -296,6 +296,14 @@ func _variations_and_sevenfold() -> void:
 	campaign.recompute_earned_progress()
 	check(int(campaign.progress["variation_bonuses"]["ember-vale"].get("grant_count", 0)) == 1, "replay_does_not_duplicate_bonus")
 	check(not campaign.begin_secret_reveal(), "seven_routes_do_not_start_rosamere_reveal")
+	var early_story := await _mount_story_scene()
+	check(early_story != null, "story_scene_loads_before_final_record")
+	if early_story != null:
+		var early_button := early_story.find_child("OpenFinalRecord", true, false) as Button
+		check(early_button != null and not early_button.visible, "final_record_hidden_before_eight_routes")
+		check(not Surfaces.contains_secret(_story_scene_text(early_story)), "story_scene_hides_secret_before_eight_routes")
+		early_story.queue_free()
+		await process_frame
 	_earn("sevenfold-convergence")
 	check(bool(campaign.progress["routes"]["sevenfold-convergence"].get("earned", false)), "sevenfold_earned")
 	check(not campaign.progress["rosamere_unlocked"], "sevenfold_completion_does_not_unlock_rosamere")
@@ -309,7 +317,20 @@ func _rosamere_reveal() -> void:
 	check(not bool(campaign.progress["secret_reveal"].get("presented", false)), "interrupted_reveal_is_not_presented")
 	check(campaign.progress["yin_unlocked"] and campaign.progress["yang_unlocked"], "interrupted_reveal_keeps_pair")
 	check(campaign.begin_secret_reveal(), "reveal_can_restart")
-	check(campaign.acknowledge_secret_reveal(), "reveal_persists_rosamere")
+	var story := await _mount_story_scene()
+	var opened := false
+	check(story != null, "story_scene_loads_for_final_record")
+	if story != null:
+		check(not Surfaces.contains_secret(_story_scene_text(story)), "final_record_prompt_hides_secret_name")
+		var button := story.find_child("OpenFinalRecord", true, false) as Button
+		check(button != null and button.visible and not button.disabled, "final_record_step_visible")
+		if button != null:
+			button.pressed.emit()
+			await process_frame
+			opened = bool(campaign.progress["rosamere_unlocked"])
+		story.queue_free()
+		await process_frame
+	check(opened, "reveal_persists_rosamere")
 	check(campaign.progress["rosamere_unlocked"], "rosamere_entitlement_separate")
 	check(campaign.progress["yin_unlocked"] and campaign.progress["yang_unlocked"], "pair_independent_of_rosamere")
 	check(int(campaign.progress["entitlements"]["rosamere"].get("grant_count", 0)) == 1, "one_rosamere_grant")
@@ -318,7 +339,20 @@ func _rosamere_reveal() -> void:
 	var stamped: Array = campaign.rosamere_required_route_ids()
 	check(stamped.size() == 8, "stamped_eight_routes")
 	check(not Contract.added_route_revokes_stamp(Contract.PREREQUISITE_SET_VERSION, "future-route"), "future_route_does_not_revoke_stamp")
-	check(campaign.begin_secret_reveal() and campaign.acknowledge_secret_reveal(), "replayed_reveal_acknowledged")
+	var replay_story := await _mount_story_scene()
+	var replayed := false
+	check(replay_story != null, "story_scene_reloads_after_final_record")
+	if replay_story != null:
+		var replay_button := replay_story.find_child("OpenFinalRecord", true, false) as Button
+		check(replay_button != null and replay_button.visible, "final_record_replay_stays_available")
+		check(not Surfaces.contains_secret(replay_button.text if replay_button != null else ""), "replayed_record_button_is_not_a_dialogue_script")
+		if replay_button != null:
+			replay_button.pressed.emit()
+			await process_frame
+			replayed = bool(campaign.progress["rosamere_unlocked"])
+		replay_story.queue_free()
+		await process_frame
+	check(replayed, "replayed_reveal_acknowledged")
 	check(int(campaign.progress["entitlements"]["rosamere"].get("grant_count", 0)) == 1, "replayed_reveal_does_not_duplicate")
 	campaign.load_progress()
 	check(campaign.progress["rosamere_unlocked"], "reload_keeps_rosamere")
@@ -326,6 +360,28 @@ func _rosamere_reveal() -> void:
 	check("rosamere" in state.selectable_roster_ids(false), "unlocked_profile_can_select_rosamere")
 	check(state.public_fighter_name("rosamere") == "Rosamere", "unlocked_profile_uses_name")
 	check("Rosamere" in Surfaces.localization_lines(true), "unlocked_localization_can_name_her")
+
+
+func _mount_story_scene() -> Node:
+	var packed = load("res://scenes/menus/StoryCampaignScene.tscn")
+	if packed == null:
+		return null
+	var scene: Node = packed.instantiate()
+	root.add_child(scene)
+	await process_frame
+	return scene
+
+
+func _story_scene_text(scene: Node) -> String:
+	var text := ""
+	for label in scene.find_children("*", "Label", true, false):
+		text += label.text + "\n"
+	for button in scene.find_children("*", "Button", true, false):
+		text += button.text + "\n"
+	for picker in scene.find_children("*", "OptionButton", true, false):
+		for index in picker.item_count:
+			text += picker.get_item_text(index) + "\n"
+	return text
 
 
 func _resign(mutate: Callable) -> void:

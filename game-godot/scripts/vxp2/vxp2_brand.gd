@@ -88,9 +88,34 @@ static func _ensure_min_touch_targets(node: Node) -> void:
 
 static func glyph_texture(name: String) -> Texture2D:
 	var path := GLYPH_DIR + "glyph_%s.png" % name
-	if ResourceLoader.exists(path):
-		return load(path) as Texture2D
-	return null
+	if not FileAccess.file_exists(path):
+		return null
+	# A stale .import remap points at a missing cache. Load the authored PNG
+	# instead of emitting a missing-import error for a file that is present.
+	if _imported_cache_ready(path):
+		var imported := load(path) as Texture2D
+		if imported != null:
+			return imported
+	var image := Image.new()
+	if image.load(ProjectSettings.globalize_path(path)) != OK:
+		return null
+	return ImageTexture.create_from_image(image)
+
+
+static func _imported_cache_ready(res_path: String) -> bool:
+	var import_path := res_path + ".import"
+	if not FileAccess.file_exists(import_path):
+		return false
+	var text := FileAccess.get_file_as_string(import_path)
+	var marker := "path=\""
+	var at := text.find(marker)
+	if at < 0:
+		return false
+	var start := at + marker.length()
+	var end := text.find("\"", start)
+	if end <= start:
+		return false
+	return FileAccess.file_exists(text.substr(start, end - start))
 
 
 static func player_destination_copy(stage_data: Dictionary) -> String:
