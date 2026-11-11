@@ -78,6 +78,11 @@ var challenge_target_damage: float = 100.0
 var challenge_session_wins: int = 0
 var completed_challenges: Dictionary = {}
 
+## Session-only Stealth Prerelease V2 roster (Yin/Yang + honest Rosamere slot).
+## Never writes campaign progress or aa_save.cfg story entitlements.
+var _stealth_prerelease_session: bool = false
+var _stealth_prerelease_probed: bool = false
+
 ## Online architecture selection (private/dev).
 var online_queue: String = "private"  # private | unranked | ranked | tournament
 var save_version: int = 2
@@ -741,6 +746,28 @@ func competitive_stage_ids() -> Array:
 	return out
 
 
+func stealth_prerelease_active() -> bool:
+	if OS.get_environment("AA_STEALTH_PRERELEASE") == "1":
+		return true
+	if not _stealth_prerelease_probed:
+		_stealth_prerelease_probed = true
+		_stealth_prerelease_session = _probe_stealth_prerelease_web_query()
+	return _stealth_prerelease_session
+
+
+func _probe_stealth_prerelease_web_query() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	if not ClassDB.class_exists("JavaScriptBridge"):
+		return false
+	var script := (
+		"(function(){try{var q=String(window.location.search||'');"
+		+ "return q.indexOf('aa_stealth_prerelease=1')>=0||q.indexOf('stealth_prerelease_v2=1')>=0;"
+		+ "}catch(e){return false;}})()"
+	)
+	return bool(JavaScriptBridge.eval(script, true))
+
+
 func selectable_roster_ids(allow_review: bool = true) -> Array:
 	var ids := roster_ids()
 	var campaign_runtime := get_node_or_null("/root/CampaignRuntime")
@@ -752,13 +779,21 @@ func selectable_roster_ids(allow_review: bool = true) -> Array:
 			if str(id) != "rosamere":
 				public_ids.append(id)
 		return public_ids
+	var prerelease := stealth_prerelease_active()
 	var selected := []
 	for id in ids:
 		if str(id) == "rosamere":
 			continue
-		if id not in ["yin", "yang"] or (campaign_runtime != null and bool(campaign_runtime.progress.get(str(id) + "_unlocked", false))):
-			selected.append(id)
+		if id in ["yin", "yang"]:
+			if prerelease:
+				selected.append(id)
+			elif campaign_runtime != null and bool(campaign_runtime.progress.get(str(id) + "_unlocked", false)):
+				selected.append(id)
+			continue
+		selected.append(id)
 	if secret_tenth_persisted() or dev_rosamere_preview():
+		selected.append("rosamere")
+	elif prerelease and "rosamere" in ids and "rosamere" not in selected:
 		selected.append("rosamere")
 	return selected
 
@@ -781,6 +816,8 @@ func public_fighter_name(id: String) -> String:
 	if str(id) == "rosamere":
 		if secret_tenth_persisted() or dev_rosamere_preview():
 			return "Rosamere"
+		if stealth_prerelease_active():
+			return "Rosamere · In Development"
 		return "Fighter"
 	var data := load_fighter(id)
 	var named := str(data.get("displayName", ""))
