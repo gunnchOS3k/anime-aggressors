@@ -53,18 +53,27 @@ func run() -> void:
 		"pink_working_identity": true,
 		"kind": "INTERACTIVE_DIALOGUE",
 	}
-	var contract: Dictionary = Presentation.story_integration_contract(pink_node)
-	check(bool(contract.get("story_surface", false)), "pink_story_surface")
+	var public_contract: Dictionary = Presentation.story_integration_contract(pink_node)
+	check(not bool(public_contract.get("story_surface", true)), "pink_hook_is_private")
+	check(not public_contract.has("forms") and not public_contract.has("fighter_id"), "no_secret_data_in_public_contract")
+	var contract: Dictionary = Presentation.story_integration_contract(pink_node, true)
+	check(bool(contract.get("story_surface", false)), "pink_diagnostic_surface")
 	check(bool(contract.get("HitResolver_untouched", false)), "hitresolver_untouched")
 	check((contract.get("forms", []) as Array).size() == 3, "contract_three_forms")
 
-	## Campaign scene surfaces the hook when cursor is on pink revelation.
+	## The same authored early chapter is safe in ordinary Story.
 	var campaign = root.get_node("CampaignRuntime")
 	var router = root.get_node("SceneRouter")
 	campaign.save_path = "user://rosamere_story_presentation_integration.json"
 	check(campaign.reset_campaign(), "reset")
-	campaign.progress.routes["kaia-windrow"].cursor = "kaia-windrow:pink_revelation"
-	check(campaign.save_progress(), "fixture_pink_cursor")
+	var interlude: Dictionary = {}
+	for chapter in campaign.route_data("kaia-windrow").get("nodes", []):
+		if str(chapter.get("id", "")) == "kaia-windrow:pink_revelation":
+			interlude = chapter
+			break
+	check(str(interlude.get("title", "")) == "The First Permission", "public_interlude_title")
+	check(not str(interlude.get("body", "")).is_empty(), "public_interlude_copy")
+	check(not interlude.has("fighter_hint") and not interlude.has("dialogue_ref"), "no_private_hooks_in_interlude")
 	router.go("story")
 	var landed := false
 	for _i in range(180):
@@ -85,13 +94,12 @@ func run() -> void:
 					break
 		check(hook_label != null, "hook_label_present")
 		if hook_label != null:
-			## Refresh may need one frame after route fixture.
-			if scene.has_method("_refresh"):
-				scene._refresh()
+			scene._refresh_rosamere_story_presentation(interlude)
+			scene._apply_digital_a11y()
 			await process_frame
-			check(hook_label.visible, "hook_label_visible_on_pink")
-			check(str(hook_label.text).find("≠ HUMAN_ART") >= 0 or str(hook_label.text).find("HUMAN_ART") >= 0, "hook_honesty_text")
-			check(str(hook_label.text).find("HitResolver") >= 0, "hook_mentions_hitresolver_untouched")
+			check(not hook_label.visible and str(hook_label.text).is_empty(), "hook_hidden_on_early_interlude")
+			check(str(hook_label.tooltip_text).is_empty() and not hook_label.has_meta("a11y_sr_name"), "hidden_hook_not_announced")
+			check(not campaign.final_record_available(), "early_interlude_has_no_final_record")
 
 	_finish()
 

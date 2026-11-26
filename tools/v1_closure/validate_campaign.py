@@ -7,6 +7,16 @@ from validate_canon import validate,ROOT
 def validate_graph():
  validate()
  c=json.loads((ROOT/'game-godot/data/story/v1_campaign.json').read_text())
+ kaia=next(route['nodes'] for route in c['routes'] if route['id']=='kaia-windrow')
+ interlude=next(index for index,node in enumerate(kaia) if node['id']=='kaia-windrow:pink_revelation')
+ assert kaia[interlude-1]['id']=='kaia-windrow:prismatic_gray'
+ assert kaia[interlude+1]['id']=='kaia-windrow:impossible_battle_2'
+ chapter=kaia[interlude]
+ assert chapter['kind']=='INTERACTIVE_DIALOGUE' and chapter['copy_status']=='DRAFT_OWNER_REVIEW'
+ assert not {'fighter_hint','pink_working_identity','dialogue_ref','route_complete'} & chapter.keys()
+ visible_copy=(chapter['title']+' '+chapter['body']).casefold()
+ assert all(term not in visible_copy for term in ('rosamere','primordial pink','first bloom','familiar rose','everlasting origin'))
+ assert chapter['watch_seconds']>=len(chapter['body'].split())/3+0.6
  handlers=(ROOT/'game-godot/scripts/story/v1_story_encounter.gd').read_text()
  runtime=(ROOT/'game-godot/scripts/story/v1_campaign_runtime.gd').read_text()
  ids=[]; rows=[]
@@ -27,5 +37,5 @@ def validate_graph():
   assert [n['essence_after'] for n in nodes if 'essence_after' in n]==[1,2,4,6]
   rows.append({'route':route['id'],'declared_nodes':len(nodes),'battle_nodes':sum(n['kind']=='STORY_BATTLE' for n in nodes)})
  assert len(ids)==len(set(ids))==146
- return {'ok':True,'nodes':145,'routes':rows,'presentation_complete':False,'V1_AUTOMATED_READY':False}
+ return {'ok':True,'nodes':len(ids),'routes':rows,'presentation_complete':False,'V1_AUTOMATED_READY':False}
 if __name__=='__main__':print(json.dumps(validate_graph(),indent=2))

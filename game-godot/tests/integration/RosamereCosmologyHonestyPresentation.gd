@@ -88,7 +88,7 @@ func run() -> void:
 	var yin: Dictionary = Authority.describe("yin", "BASE")
 	check(bool(yin.get("applicable", false)), "yin_applicable")
 
-	## Story campaign pink surface still shows deepened honesty.
+	## Ordinary Story keeps the early draft hook out of the visible and accessible UI.
 	var campaign = root.get_node("CampaignRuntime")
 	var router = root.get_node("SceneRouter")
 	campaign.save_path = "user://rosamere_cosmology_honesty_presentation.json"
@@ -113,10 +113,9 @@ func run() -> void:
 			if str(c.name) == "RosamereStoryPresentationHook":
 				hook_label = c
 				break
-		check(hook_label != null and hook_label.visible, "hook_visible")
+		check(hook_label != null and not hook_label.visible, "draft_hook_hidden")
 		if hook_label != null:
-			check(str(hook_label.text).find("Yin/Yang/Puppet/Gray") >= 0 or str(hook_label.text).find("cannot defeat Pink") >= 0, "hook_cosmology_text")
-			check(str(hook_label.text).find("HitResolver") >= 0, "hook_hr")
+			check(str(hook_label.text).is_empty(), "draft_hook_copy_absent")
 
 	_finish()
 

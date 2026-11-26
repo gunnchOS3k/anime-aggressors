@@ -95,25 +95,25 @@ def build():
                 node.update(kind="INTERACTIVE_DIALOGUE", implemented=True, body=profile["aftermath"] + " " + profile["growth"], copy_status="DRAFT_OWNER_REVIEW", expression="determination")
                 node.pop("block_reason", None)
                 if key == "unlock": node["route_complete"] = True
-        # Primordial Pink revelation (presentation stub) — Kaia route only; ≠ HUMAN_ART.
+        # The saved chapter key is historical. The public interlude precedes the Final Record.
         if anchor == "kaia-windrow":
-            pink = {
+            interlude = {
                 "id": "kaia-windrow:pink_revelation",
-                "title": "The First Permission (working stub)",
+                "title": "The First Permission",
                 "kind": "INTERACTIVE_DIALOGUE",
                 "implemented": True,
-                "copy_status": "STUB_OWNER_REVIEW",
-                "watch_seconds": 8,
+                "copy_status": "DRAFT_OWNER_REVIEW",
+                "watch_seconds": 14,
                 "expression": "quiet_awe",
-                "body": "Gray was never meant to erase them. Only to understand why they could not be forced. Above Yin and Yang, Primordial Pink grants permission — not domination. Kaia did not defeat Pink by raw power.",
-                "pink_working_identity": True,
-                "fighter_hint": "rosamere",
-                "do_not": ["claim_kaia_power_victory_over_pink", "retune_nine"],
-                "dialogue_ref": "res://data/story/pink_revelation_stub.json",
-                "presentation_status": "STUB_OWNER_REVIEW",
+                "body": (
+                    "Kaia lowered her guard. Two currents ran beside each other in the quiet. "
+                    "She could feel where either one might turn, and held that space long enough "
+                    "for them to choose. When the wind returned, she stepped forward."
+                ),
+                "presentation_status": "DRAFT_OWNER_REVIEW",
             }
             insert_at = next((i for i, n in enumerate(nodes) if n.get("id") == "kaia-windrow:impossible_battle_2"), len(nodes))
-            nodes.insert(insert_at, pink)
+            nodes.insert(insert_at, interlude)
         routes.append({"id": anchor, "title": "The Green Between" if anchor == "kaia-windrow" else names[anchor] + " — Prismatic Route",
                        "watch_title": "Anime Aggressors OVA — Kaia Route" if anchor == "kaia-windrow" else names[anchor].split()[0] + " Route Variation",
                        "watch_role": "PRIMARY_OVA" if anchor == "kaia-windrow" else "CAMPAIGN_VARIATION",
@@ -136,5 +136,7 @@ def build():
 
 
 if __name__ == "__main__":
-    OUT.write_text(json.dumps(build(), indent=2) + "\n")
-    print("Compiled 145 campaign nodes with objective contracts; runtime validation is required before completion claims.")
+    campaign = build()
+    OUT.write_text(json.dumps(campaign, indent=2) + "\n")
+    node_count = sum(len(route["nodes"]) for route in campaign["routes"])
+    print(f"Compiled {node_count} campaign nodes with objective contracts; runtime validation is required before completion claims.")

@@ -219,8 +219,10 @@ static func choreography_stub_for_form(form_id: String) -> Dictionary:
 	return out
 
 
-static func story_integration_contract(node: Dictionary = {}) -> Dictionary:
-	## Forms presentation + Story hooks for campaign UI / pink revelation surface.
+static func story_integration_contract(node: Dictionary = {}, include_development_hooks := false) -> Dictionary:
+	## The old hook precedes the earned Final Record. Only diagnostics request its draft assets.
+	if not include_development_hooks:
+		return {"ok": true, "story_surface": false}
 	var hooks_doc := load_hooks_doc()
 	var node_id := str(node.get("id", ""))
 	var fighter_hint := str(node.get("fighter_hint", ""))
