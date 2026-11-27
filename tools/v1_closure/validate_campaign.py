@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 from validate_canon import validate,ROOT
+from build_campaign import VARIATION_CHAPTERS, load_variation_copy
 
 def validate_graph():
  validate()
@@ -17,6 +18,8 @@ def validate_graph():
  visible_copy=(chapter['title']+' '+chapter['body']).casefold()
  assert all(term not in visible_copy for term in ('rosamere','primordial pink','first bloom','familiar rose','everlasting origin'))
  assert chapter['watch_seconds']>=len(chapter['body'].split())/3+0.6
+ variations=load_variation_copy(c['spectral_order'])
+ seen_copy=set()
  handlers=(ROOT/'game-godot/scripts/story/v1_story_encounter.gd').read_text()
  runtime=(ROOT/'game-godot/scripts/story/v1_campaign_runtime.gd').read_text()
  ids=[]; rows=[]
@@ -25,6 +28,13 @@ def validate_graph():
   for n in nodes:
    assert n['kind'] in ['STORY_BATTLE','INTERACTIVE_DIALOGUE'] and n['implemented']
    ids.append(n['id'])
+   key=n['id'].split(':')[-1]
+   if route['id'] in variations and key in VARIATION_CHAPTERS:
+    body=n['body']
+    assert body==variations[route['id']][key] and body not in seen_copy
+    assert n['watch_seconds']>=len(body.split())/3+0.6
+    assert all(term not in body.casefold() for term in ('rosamere','primordial pink','first bloom','familiar rose','everlasting origin'))
+    seen_copy.add(body)
    if n['kind']=='STORY_BATTLE':
     contract=n.get('objective_contract','STOCK_WIN')
     assert contract in runtime,contract
@@ -37,5 +47,6 @@ def validate_graph():
   assert [n['essence_after'] for n in nodes if 'essence_after' in n]==[1,2,4,6]
   rows.append({'route':route['id'],'declared_nodes':len(nodes),'battle_nodes':sum(n['kind']=='STORY_BATTLE' for n in nodes)})
  assert len(ids)==len(set(ids))==146
- return {'ok':True,'nodes':len(ids),'routes':rows,'presentation_complete':False,'V1_AUTOMATED_READY':False}
+ assert len(seen_copy)==len(variations)*len(VARIATION_CHAPTERS)==18
+ return {'ok':True,'nodes':len(ids),'routes':rows,'authored_variation_chapters':len(seen_copy),'presentation_complete':False,'V1_AUTOMATED_READY':False}
 if __name__=='__main__':print(json.dumps(validate_graph(),indent=2))

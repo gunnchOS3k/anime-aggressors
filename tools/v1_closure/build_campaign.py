@@ -6,6 +6,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PACK = ROOT / "docs/anime-aggressors/creative/authority_pack_v1"
 OUT = ROOT / "game-godot/data/story/v1_campaign.json"
+VARIATION_COPY = ROOT / "docs/anime-aggressors/v1_closure/campaign_variation_chapter_copy.json"
+VARIATION_CHAPTERS = {"prologue", "accord", "unlock"}
+
+
+def load_variation_copy(spectral_order):
+    source = json.loads(VARIATION_COPY.read_text(encoding="utf-8"))
+    if source.get("schema") != "anime_v1.campaign_variation_chapter_copy.v1" or source.get("status") != "DRAFT_OWNER_REVIEW":
+        raise ValueError("Unexpected variation chapter copy schema or review status")
+    routes = source.get("routes")
+    if not isinstance(routes, dict) or set(routes) != set(spectral_order) - {"kaia-windrow"}:
+        raise ValueError("Variation chapter copy must cover the six non-Kaia routes")
+    for route, chapters in routes.items():
+        if not isinstance(chapters, dict) or set(chapters) != VARIATION_CHAPTERS:
+            raise ValueError(f"Missing or unexpected chapter copy in {route}")
+        if any(not isinstance(body, str) or not body.strip() for body in chapters.values()):
+            raise ValueError(f"Non-text or empty chapter copy in {route}")
+    return routes
 
 
 def build():
@@ -17,6 +34,7 @@ def build():
     names = {f["id"]: f["name"] for f in fighters}
     stages = ["skyline-arena", "neon-rooftops", "cascade-foundry", "void-pier", "ember-courtyard", "skyline-arena"]
     routes = []
+    variation_copy = load_variation_copy(authority["spectral_order"])
     for anchor in authority["spectral_order"]:
         pairs = authority["prismatic_route_pairs"][anchor]
         opponents = [fighter for pair in pairs for fighter in pair]
@@ -71,6 +89,7 @@ def build():
                 node.pop("block_reason", None)
             nodes.append(node)
         profile = authority["route_consequences"][anchor]
+        chapter_copy = variation_copy.get(anchor, {})
         lost = authority["first_loss_selected"][anchor]
         puppets = [f for f in opponents if f != lost]
         for node in nodes:
@@ -95,6 +114,8 @@ def build():
                 node.update(kind="INTERACTIVE_DIALOGUE", implemented=True, body=profile["aftermath"] + " " + profile["growth"], copy_status="DRAFT_OWNER_REVIEW", expression="determination")
                 node.pop("block_reason", None)
                 if key == "unlock": node["route_complete"] = True
+            if key in chapter_copy:
+                node["body"] = chapter_copy[key]
         # The saved chapter key is historical. The public interlude precedes the Final Record.
         if anchor == "kaia-windrow":
             interlude = {
