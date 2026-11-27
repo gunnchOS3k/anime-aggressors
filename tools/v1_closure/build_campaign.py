@@ -8,6 +8,11 @@ PACK = ROOT / "docs/anime-aggressors/creative/authority_pack_v1"
 OUT = ROOT / "game-godot/data/story/v1_campaign.json"
 VARIATION_COPY = ROOT / "docs/anime-aggressors/v1_closure/campaign_variation_chapter_copy.json"
 VARIATION_CHAPTERS = {"prologue", "accord", "unlock"}
+CONVERGENCE_COPY = ROOT / "docs/anime-aggressors/v1_closure/campaign_convergence_chapter_copy.json"
+CONVERGENCE_CHAPTERS = {
+    "sevenfold:reunion", "sevenfold:trial", "sevenfold:equilibrium",
+    "sevenfold:conversation", "sevenfold:unlock",
+}
 
 
 def load_variation_copy(spectral_order):
@@ -23,6 +28,20 @@ def load_variation_copy(spectral_order):
         if any(not isinstance(body, str) or not body.strip() for body in chapters.values()):
             raise ValueError(f"Non-text or empty chapter copy in {route}")
     return routes
+
+
+def load_convergence_copy():
+    source = json.loads(CONVERGENCE_COPY.read_text(encoding="utf-8"))
+    if source.get("schema") != "anime_v1.campaign_convergence_chapter_copy.v1" or source.get("status") != "DRAFT_OWNER_REVIEW":
+        raise ValueError("Unexpected Convergence chapter copy schema or review status")
+    chapters = source.get("chapters")
+    if not isinstance(chapters, dict) or set(chapters) != CONVERGENCE_CHAPTERS:
+        raise ValueError("Convergence chapter copy must cover the five existing chapters")
+    if any(not isinstance(body, str) or not body.strip() for body in chapters.values()):
+        raise ValueError("Non-text or empty Convergence chapter copy")
+    if len(set(chapters.values())) != len(chapters):
+        raise ValueError("Convergence chapters require distinct copy")
+    return chapters
 
 
 def build():
@@ -142,13 +161,17 @@ def build():
                        "first_loss": {"fighter": authority["first_loss_selected"][anchor], "status": decisions["status"], "decision_id": decisions["decision_id"]},
                        "consequence": authority["route_consequences"][anchor],
                        "nodes": nodes})
-    routes.append({"id": "sevenfold-convergence", "title": "Sevenfold Convergence", "anchor": "kaia-windrow",
+    convergence = {"id": "sevenfold-convergence", "title": "Sevenfold Convergence", "anchor": "kaia-windrow",
                    "requires": authority["spectral_order"], "nodes": [
                        {"id":"sevenfold:reunion", "title":"Seven Gray Fighters Reunite", "kind":"STORY_BATTLE", "implemented":True, "objective_contract":"SEVENFOLD_REUNION", "opponent":"ember-vale", "stage":"skyline-arena", "objective":"Reach each of the six Gray allies; demonstrate a society of distinct mediators.", "copy_status":"DRAFT_OWNER_REVIEW"},
                        {"id":"sevenfold:trial", "title":"Sevenfold Trial", "kind":"STORY_BATTLE", "implemented":True, "objective_contract":"SEVENFOLD_TRIAL", "opponent":"ember-vale", "stage":"skyline-arena", "objective":"Control each Gray identity in sequence; win a real exchange before passing leadership.", "copy_status":"DRAFT_OWNER_REVIEW"},
                        {"id":"sevenfold:equilibrium", "title":"Yin/Yang Equilibrium", "kind":"STORY_BATTLE", "implemented":True, "objective_contract":"SEVENFOLD_EQUILIBRIUM", "opponent":"yin", "additional_opponent":"yang", "stage":"void-pier", "survive_seconds":21, "objective":"Alternate guarded visits to Yin and Yang three times; survive without erasing either principle.", "copy_status":"DRAFT_OWNER_REVIEW"},
-                       {"id":"sevenfold:conversation", "title":"A Society of Mediators", "kind":"INTERACTIVE_DIALOGUE", "implemented":True, "body":"Seven distinct perspectives remain. Rest can protect boundaries; creation can support expression. Neither principle must consume the people it supports.", "copy_status":"DRAFT_OWNER_REVIEW"},
-                       {"id":"sevenfold:unlock", "title":"Yin + Yang Playable Unlock", "kind":"INTERACTIVE_DIALOGUE", "implemented":True, "cosmic_unlock":True, "body":"Yin and Yang join as separate competitive identities under normalized rules. Their cosmic Story contracts remain separate.", "copy_status":"DRAFT_OWNER_REVIEW"}]})
+                       {"id":"sevenfold:conversation", "title":"A Society of Mediators", "kind":"INTERACTIVE_DIALOGUE", "implemented":True, "copy_status":"DRAFT_OWNER_REVIEW"},
+                       {"id":"sevenfold:unlock", "title":"Yin + Yang Playable Unlock", "kind":"INTERACTIVE_DIALOGUE", "implemented":True, "cosmic_unlock":True, "copy_status":"DRAFT_OWNER_REVIEW"}]}
+    convergence_copy = load_convergence_copy()
+    for node in convergence["nodes"]:
+        node["body"] = convergence_copy[node["id"]]
+    routes.append(convergence)
     return {"schema": "anime_v1.campaign.v1", "authority": str(PACK.relative_to(ROOT)),
             "canon_decision": decisions["decision_id"], "first_loss_selected": decisions["selected"],
             "copy_status": "DRAFT_OWNER_REVIEW", "implementation_complete": False, "gameplay_graph_integrated": True, "presentation_status": "CANDIDATE_ANI_03_04_PENDING", "watch_authority": "SHARED_ROUTE_GRAPH",

@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 from validate_canon import validate,ROOT
-from build_campaign import VARIATION_CHAPTERS, load_variation_copy
+from build_campaign import CONVERGENCE_CHAPTERS, VARIATION_CHAPTERS, load_convergence_copy, load_variation_copy
 
 def validate_graph():
  validate()
@@ -19,6 +19,7 @@ def validate_graph():
  assert all(term not in visible_copy for term in ('rosamere','primordial pink','first bloom','familiar rose','everlasting origin'))
  assert chapter['watch_seconds']>=len(chapter['body'].split())/3+0.6
  variations=load_variation_copy(c['spectral_order'])
+ convergence=load_convergence_copy()
  seen_copy=set()
  handlers=(ROOT/'game-godot/scripts/story/v1_story_encounter.gd').read_text()
  runtime=(ROOT/'game-godot/scripts/story/v1_campaign_runtime.gd').read_text()
@@ -40,7 +41,15 @@ def validate_graph():
     assert contract in runtime,contract
     if contract not in ['STOCK_WIN','COSMIC_SURVIVAL']: assert '"'+contract+'"' in handlers,contract
     assert n['opponent'] and (ROOT/('game-godot/data/stages/'+n['stage']+'.json')).exists()
-  if route['id']=='sevenfold-convergence':assert set(route['requires'])==set(c['spectral_order']);continue
+  if route['id']=='sevenfold-convergence':
+   assert set(route['requires'])==set(c['spectral_order'])
+   assert {n['id'] for n in nodes}==CONVERGENCE_CHAPTERS
+   for n in nodes:
+    assert n['body']==convergence[n['id']]
+    assert n['copy_status']=='DRAFT_OWNER_REVIEW'
+    assert n.get('watch_seconds',14)>=len(n['body'].split())/3+0.6
+    assert all(term not in n['body'].casefold() for term in ('rosamere','primordial pink','first bloom','familiar rose','everlasting origin'))
+   continue
   loss=route['first_loss']['fighter'];puppets=next(n['puppets'] for n in nodes if n.get('objective_contract')=='PUPPET_IMBALANCE')
   assert len(puppets['yin'])==3 and len(puppets['yang'])==2
   assert set(puppets['yin']+puppets['yang'])==set(c['spectral_order'])-{route['id'],loss}
@@ -48,5 +57,5 @@ def validate_graph():
   rows.append({'route':route['id'],'declared_nodes':len(nodes),'battle_nodes':sum(n['kind']=='STORY_BATTLE' for n in nodes)})
  assert len(ids)==len(set(ids))==146
  assert len(seen_copy)==len(variations)*len(VARIATION_CHAPTERS)==18
- return {'ok':True,'nodes':len(ids),'routes':rows,'authored_variation_chapters':len(seen_copy),'presentation_complete':False,'V1_AUTOMATED_READY':False}
+ return {'ok':True,'nodes':len(ids),'routes':rows,'authored_variation_chapters':len(seen_copy),'authored_convergence_chapters':len(convergence),'presentation_complete':False,'V1_AUTOMATED_READY':False}
 if __name__=='__main__':print(json.dumps(validate_graph(),indent=2))
