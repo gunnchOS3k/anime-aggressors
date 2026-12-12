@@ -25,10 +25,12 @@ const FIGHTER_SCENE := preload("res://scenes/fighters/Fighter.tscn")
 const DEBUG_HUD_SCENE := preload("res://scenes/ui/DebugHud.tscn")
 const MOVE_LIST_PANEL := preload("res://scripts/ui/move_list_panel.gd")
 const MOVE_BROWSER := preload("res://scripts/training/move_browser.gd")
+const _PinSuccess := preload("res://scripts/training/pin_success.gd")
 
 var _move_list_panel: Control
 var _move_browser: Control
 var _pin_reminder: Label
+var _pinned_entry: Dictionary = {}
 var _move_list_btn: Button
 var _pause_panel: PanelContainer
 
@@ -131,13 +133,30 @@ func _open_training_move_list() -> void:
 
 
 func _on_training_pin(entry: Dictionary) -> void:
-	var glyphs: Dictionary = entry.get("input_glyphs", {})
+	_pinned_entry = entry.duplicate(true)
+	_bind_resolved_move_pin()
 	if _pin_reminder:
-		_pin_reminder.text = "PINNED: %s  %s  (success detection: not implemented)" % [
-			str(entry.get("display_name", "")),
-			str(glyphs.get("compact", "")),
-		]
+		_pin_reminder.text = _PinSuccess.pinned_prompt(_pinned_entry)
 		_pin_reminder.visible = true
+
+
+func _bind_resolved_move_pin() -> void:
+	if fighter1 == null or not ("move_runner" in fighter1):
+		return
+	var runner = fighter1.move_runner
+	if runner == null or not runner.has_signal("move_started"):
+		return
+	if not runner.move_started.is_connected(_on_resolved_move_started):
+		runner.move_started.connect(_on_resolved_move_started)
+
+
+func _on_resolved_move_started(move_id: String) -> void:
+	if _pinned_entry.is_empty() or _pin_reminder == null:
+		return
+	if not _PinSuccess.matches(_pinned_entry, move_id):
+		return
+	_pin_reminder.text = _PinSuccess.success_line(_pinned_entry)
+	_pin_reminder.visible = true
 
 func _build_stage() -> void:
 	var stage_id := GameState.stage_id if GameState.stage_id != "" else "training-grid"

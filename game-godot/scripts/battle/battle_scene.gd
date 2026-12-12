@@ -51,9 +51,11 @@ var _story_receipt_failed := false
 const FIGHTER_SCENE := preload("res://scenes/fighters/Fighter.tscn")
 const DEBUG_HUD_SCENE := preload("res://scenes/ui/DebugHud.tscn")
 const MOVE_LIST_PANEL := preload("res://scripts/ui/move_list_panel.gd")
+const _PinSuccess := preload("res://scripts/training/pin_success.gd")
 
 var _move_list_panel: Control
 var _training_pin_label: Label
+var _pinned_entry: Dictionary = {}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -572,11 +574,28 @@ func _on_move_list_pin(entry: Dictionary) -> void:
 		_training_pin_label.modulate = Color(1.0, 0.9, 0.45)
 		_training_pin_label.process_mode = Node.PROCESS_MODE_ALWAYS
 		hud.add_child(_training_pin_label)
-	var glyphs: Dictionary = entry.get("input_glyphs", {})
-	_training_pin_label.text = "TRY THIS: %s  %s" % [
-		str(entry.get("display_name", "")),
-		str(glyphs.get("compact", "")),
-	]
+	_pinned_entry = entry.duplicate(true)
+	_training_pin_label.text = _PinSuccess.try_prompt(_pinned_entry)
+	_training_pin_label.visible = true
+	_bind_resolved_move_pin()
+
+
+func _bind_resolved_move_pin() -> void:
+	if fighter1 == null or not ("move_runner" in fighter1):
+		return
+	var runner = fighter1.move_runner
+	if runner == null or not runner.has_signal("move_started"):
+		return
+	if not runner.move_started.is_connected(_on_resolved_move_started):
+		runner.move_started.connect(_on_resolved_move_started)
+
+
+func _on_resolved_move_started(move_id: String) -> void:
+	if _pinned_entry.is_empty() or _training_pin_label == null or not is_instance_valid(_training_pin_label):
+		return
+	if not _PinSuccess.matches(_pinned_entry, move_id):
+		return
+	_training_pin_label.text = _PinSuccess.success_line(_pinned_entry)
 	_training_pin_label.visible = true
 
 
