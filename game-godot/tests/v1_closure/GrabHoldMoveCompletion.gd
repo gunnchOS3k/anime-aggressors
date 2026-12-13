@@ -3,7 +3,6 @@ extends SceneTree
 ## GRAB_HOLD owns the pair. Throws still start via execute_throw / move_runner.
 
 const Data = preload("res://scripts/data/data_loader.gd")
-const ThrowResolver = preload("res://scripts/combat/throw_resolver.gd")
 
 var failures: Array = []
 
