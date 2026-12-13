@@ -1350,6 +1350,10 @@ func _try_grab_connect() -> void:
 	# cannot return the victim to idle or later emit its old hitbox/projectile.
 	opp.move_runner.cancel()
 	opp.hitbox.monitoring = false
+	# Retire the grab startup runner once hold owns the pair. Hold timing and
+	# throws stay on tick_grab_hold / execute_throw, not the old grab move.
+	_cancel_grab_runner()
+	hitbox.monitoring = false
 	grab_event.emit({"result": "success", "target": opp.fighter_id})
 
 func execute_throw() -> void:
