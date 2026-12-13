@@ -1382,7 +1382,8 @@ func execute_throw() -> void:
 func _emit_grab_whiff(reason: String) -> void:
 	if move_runner==null or _grab_whiff_activation==move_runner.activation_id:return
 	_grab_whiff_activation=move_runner.activation_id
-	grab_event.emit({"result":"whiff","reason":reason})
+	var playback: Dictionary = preload("res://scripts/audio/v1_candidate_sfx.gd").play_event(fighter_id, "whiff", self)
+	grab_event.emit({"result":"whiff","reason":reason,"playback":playback})
 
 func _update_hitbox_from_move(move: Dictionary) -> void:
 	var boxes: Array = move.get("hitboxes", [])
