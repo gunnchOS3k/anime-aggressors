@@ -83,7 +83,7 @@ func run() -> void:
 	var pink: Dictionary = Presentation.story_integration_contract({
 		"id": "kaia-windrow:pink_revelation",
 		"fighter_hint": "rosamere",
-	})
+	}, true)
 	check(bool(pink.get("ok", false)), "pink_story_contract")
 	check(not bool(pink.get("HUMAN_ART_APPROVED", true)), "pink_art_false")
 	check(not bool(pink.get("choreography_is_human_art", true)), "pink_choreo_false")

@@ -45,7 +45,7 @@ static func story_surface_contract() -> Dictionary:
 	var pink: Dictionary = RosamerePresentation.story_integration_contract({
 		"id": "kaia-windrow:pink_revelation",
 		"fighter_hint": "rosamere",
-	})
+	}, true)
 	if not bool(pink.get("ok", false)):
 		failures.append("pink_story_contract")
 	if bool(pink.get("HUMAN_ART_APPROVED", true)):

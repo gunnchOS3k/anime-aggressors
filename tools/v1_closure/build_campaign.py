@@ -6,6 +6,42 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PACK = ROOT / "docs/anime-aggressors/creative/authority_pack_v1"
 OUT = ROOT / "game-godot/data/story/v1_campaign.json"
+VARIATION_COPY = ROOT / "docs/anime-aggressors/v1_closure/campaign_variation_chapter_copy.json"
+VARIATION_CHAPTERS = {"prologue", "accord", "unlock"}
+CONVERGENCE_COPY = ROOT / "docs/anime-aggressors/v1_closure/campaign_convergence_chapter_copy.json"
+CONVERGENCE_CHAPTERS = {
+    "sevenfold:reunion", "sevenfold:trial", "sevenfold:equilibrium",
+    "sevenfold:conversation", "sevenfold:unlock",
+}
+
+
+def load_variation_copy(spectral_order):
+    source = json.loads(VARIATION_COPY.read_text(encoding="utf-8"))
+    if source.get("schema") != "anime_v1.campaign_variation_chapter_copy.v1" or source.get("status") != "DRAFT_OWNER_REVIEW":
+        raise ValueError("Unexpected variation chapter copy schema or review status")
+    routes = source.get("routes")
+    if not isinstance(routes, dict) or set(routes) != set(spectral_order) - {"kaia-windrow"}:
+        raise ValueError("Variation chapter copy must cover the six non-Kaia routes")
+    for route, chapters in routes.items():
+        if not isinstance(chapters, dict) or set(chapters) != VARIATION_CHAPTERS:
+            raise ValueError(f"Missing or unexpected chapter copy in {route}")
+        if any(not isinstance(body, str) or not body.strip() for body in chapters.values()):
+            raise ValueError(f"Non-text or empty chapter copy in {route}")
+    return routes
+
+
+def load_convergence_copy():
+    source = json.loads(CONVERGENCE_COPY.read_text(encoding="utf-8"))
+    if source.get("schema") != "anime_v1.campaign_convergence_chapter_copy.v1" or source.get("status") != "DRAFT_OWNER_REVIEW":
+        raise ValueError("Unexpected Convergence chapter copy schema or review status")
+    chapters = source.get("chapters")
+    if not isinstance(chapters, dict) or set(chapters) != CONVERGENCE_CHAPTERS:
+        raise ValueError("Convergence chapter copy must cover the five existing chapters")
+    if any(not isinstance(body, str) or not body.strip() for body in chapters.values()):
+        raise ValueError("Non-text or empty Convergence chapter copy")
+    if len(set(chapters.values())) != len(chapters):
+        raise ValueError("Convergence chapters require distinct copy")
+    return chapters
 
 
 def build():
@@ -17,6 +53,7 @@ def build():
     names = {f["id"]: f["name"] for f in fighters}
     stages = ["skyline-arena", "neon-rooftops", "cascade-foundry", "void-pier", "ember-courtyard", "skyline-arena"]
     routes = []
+    variation_copy = load_variation_copy(authority["spectral_order"])
     for anchor in authority["spectral_order"]:
         pairs = authority["prismatic_route_pairs"][anchor]
         opponents = [fighter for pair in pairs for fighter in pair]
@@ -71,6 +108,7 @@ def build():
                 node.pop("block_reason", None)
             nodes.append(node)
         profile = authority["route_consequences"][anchor]
+        chapter_copy = variation_copy.get(anchor, {})
         lost = authority["first_loss_selected"][anchor]
         puppets = [f for f in opponents if f != lost]
         for node in nodes:
@@ -95,25 +133,27 @@ def build():
                 node.update(kind="INTERACTIVE_DIALOGUE", implemented=True, body=profile["aftermath"] + " " + profile["growth"], copy_status="DRAFT_OWNER_REVIEW", expression="determination")
                 node.pop("block_reason", None)
                 if key == "unlock": node["route_complete"] = True
-        # Primordial Pink revelation (presentation stub) — Kaia route only; ≠ HUMAN_ART.
+            if key in chapter_copy:
+                node["body"] = chapter_copy[key]
+        # The saved chapter key is historical. The public interlude precedes the Final Record.
         if anchor == "kaia-windrow":
-            pink = {
+            interlude = {
                 "id": "kaia-windrow:pink_revelation",
-                "title": "The First Permission (working stub)",
+                "title": "The First Permission",
                 "kind": "INTERACTIVE_DIALOGUE",
                 "implemented": True,
-                "copy_status": "STUB_OWNER_REVIEW",
-                "watch_seconds": 8,
+                "copy_status": "DRAFT_OWNER_REVIEW",
+                "watch_seconds": 14,
                 "expression": "quiet_awe",
-                "body": "Gray was never meant to erase them. Only to understand why they could not be forced. Above Yin and Yang, Primordial Pink grants permission — not domination. Kaia did not defeat Pink by raw power.",
-                "pink_working_identity": True,
-                "fighter_hint": "rosamere",
-                "do_not": ["claim_kaia_power_victory_over_pink", "retune_nine"],
-                "dialogue_ref": "res://data/story/pink_revelation_stub.json",
-                "presentation_status": "STUB_OWNER_REVIEW",
+                "body": (
+                    "Kaia lowered her guard. Two currents ran beside each other in the quiet. "
+                    "She could feel where either one might turn, and held that space long enough "
+                    "for them to choose. When the wind returned, she stepped forward."
+                ),
+                "presentation_status": "DRAFT_OWNER_REVIEW",
             }
             insert_at = next((i for i, n in enumerate(nodes) if n.get("id") == "kaia-windrow:impossible_battle_2"), len(nodes))
-            nodes.insert(insert_at, pink)
+            nodes.insert(insert_at, interlude)
         routes.append({"id": anchor, "title": "The Green Between" if anchor == "kaia-windrow" else names[anchor] + " — Prismatic Route",
                        "watch_title": "Anime Aggressors OVA — Kaia Route" if anchor == "kaia-windrow" else names[anchor].split()[0] + " Route Variation",
                        "watch_role": "PRIMARY_OVA" if anchor == "kaia-windrow" else "CAMPAIGN_VARIATION",
@@ -121,13 +161,17 @@ def build():
                        "first_loss": {"fighter": authority["first_loss_selected"][anchor], "status": decisions["status"], "decision_id": decisions["decision_id"]},
                        "consequence": authority["route_consequences"][anchor],
                        "nodes": nodes})
-    routes.append({"id": "sevenfold-convergence", "title": "Sevenfold Convergence", "anchor": "kaia-windrow",
+    convergence = {"id": "sevenfold-convergence", "title": "Sevenfold Convergence", "anchor": "kaia-windrow",
                    "requires": authority["spectral_order"], "nodes": [
                        {"id":"sevenfold:reunion", "title":"Seven Gray Fighters Reunite", "kind":"STORY_BATTLE", "implemented":True, "objective_contract":"SEVENFOLD_REUNION", "opponent":"ember-vale", "stage":"skyline-arena", "objective":"Reach each of the six Gray allies; demonstrate a society of distinct mediators.", "copy_status":"DRAFT_OWNER_REVIEW"},
                        {"id":"sevenfold:trial", "title":"Sevenfold Trial", "kind":"STORY_BATTLE", "implemented":True, "objective_contract":"SEVENFOLD_TRIAL", "opponent":"ember-vale", "stage":"skyline-arena", "objective":"Control each Gray identity in sequence; win a real exchange before passing leadership.", "copy_status":"DRAFT_OWNER_REVIEW"},
                        {"id":"sevenfold:equilibrium", "title":"Yin/Yang Equilibrium", "kind":"STORY_BATTLE", "implemented":True, "objective_contract":"SEVENFOLD_EQUILIBRIUM", "opponent":"yin", "additional_opponent":"yang", "stage":"void-pier", "survive_seconds":21, "objective":"Alternate guarded visits to Yin and Yang three times; survive without erasing either principle.", "copy_status":"DRAFT_OWNER_REVIEW"},
-                       {"id":"sevenfold:conversation", "title":"A Society of Mediators", "kind":"INTERACTIVE_DIALOGUE", "implemented":True, "body":"Seven distinct perspectives remain. Rest can protect boundaries; creation can support expression. Neither principle must consume the people it supports.", "copy_status":"DRAFT_OWNER_REVIEW"},
-                       {"id":"sevenfold:unlock", "title":"Yin + Yang Playable Unlock", "kind":"INTERACTIVE_DIALOGUE", "implemented":True, "cosmic_unlock":True, "body":"Yin and Yang join as separate competitive identities under normalized rules. Their cosmic Story contracts remain separate.", "copy_status":"DRAFT_OWNER_REVIEW"}]})
+                       {"id":"sevenfold:conversation", "title":"A Society of Mediators", "kind":"INTERACTIVE_DIALOGUE", "implemented":True, "copy_status":"DRAFT_OWNER_REVIEW"},
+                       {"id":"sevenfold:unlock", "title":"Yin + Yang Playable Unlock", "kind":"INTERACTIVE_DIALOGUE", "implemented":True, "cosmic_unlock":True, "copy_status":"DRAFT_OWNER_REVIEW"}]}
+    convergence_copy = load_convergence_copy()
+    for node in convergence["nodes"]:
+        node["body"] = convergence_copy[node["id"]]
+    routes.append(convergence)
     return {"schema": "anime_v1.campaign.v1", "authority": str(PACK.relative_to(ROOT)),
             "canon_decision": decisions["decision_id"], "first_loss_selected": decisions["selected"],
             "copy_status": "DRAFT_OWNER_REVIEW", "implementation_complete": False, "gameplay_graph_integrated": True, "presentation_status": "CANDIDATE_ANI_03_04_PENDING", "watch_authority": "SHARED_ROUTE_GRAPH",
@@ -136,5 +180,7 @@ def build():
 
 
 if __name__ == "__main__":
-    OUT.write_text(json.dumps(build(), indent=2) + "\n")
-    print("Compiled 145 campaign nodes with objective contracts; runtime validation is required before completion claims.")
+    campaign = build()
+    OUT.write_text(json.dumps(campaign, indent=2) + "\n")
+    node_count = sum(len(route["nodes"]) for route in campaign["routes"])
+    print(f"Compiled {node_count} campaign nodes with objective contracts; runtime validation is required before completion claims.")

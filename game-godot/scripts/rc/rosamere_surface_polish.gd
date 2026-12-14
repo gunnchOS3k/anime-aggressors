@@ -95,7 +95,7 @@ static func story_hook_contract(node: Dictionary = {}) -> Dictionary:
 	var sample: Dictionary = node
 	if sample.is_empty():
 		sample = {"id": "kaia-windrow:accord", "kind": "INTERACTIVE_DIALOGUE", "rosamere_hook": true}
-	var contract: Dictionary = Presentation.story_integration_contract(sample)
+	var contract: Dictionary = Presentation.story_integration_contract(sample, true)
 	var failures: Array = []
 	if contract.is_empty():
 		failures.append("empty_story_contract")

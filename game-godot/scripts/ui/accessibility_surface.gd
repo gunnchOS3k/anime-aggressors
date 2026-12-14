@@ -163,6 +163,8 @@ static func polish_menu_surface(root: Node, surface_id: String, button_labels: D
 	## Status / body labels get SR names when present.
 	for child in root.find_children("*", "Label", true, false):
 		var nm := str(child.name)
+		if nm == "RosamereStoryPresentationHook" and not (child as Label).visible:
+			continue
 		if nm in ["JourneyStatus", "RosamereStoryPresentationHook"] or nm.begins_with("RosamerePresentationCardHud"):
 			label_control(child, nm, "Status text for %s" % surface_id)
 			apply_reduce_motion_to_label(child)
