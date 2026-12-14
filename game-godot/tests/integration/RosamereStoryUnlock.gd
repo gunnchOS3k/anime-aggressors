@@ -1,7 +1,8 @@
 extends SceneTree
 
-## Rosamere (secret tenth) unlocks from earned Story progress: the Kaia route's
-## pink_revelation scene after qualifying receipts for every prior battle.
+## Rosamere (secret tenth) stays locked through the Kaia route's pink_revelation
+## scene. The owner rule requires all eight qualified Story routes and the Final
+## Record reveal (StoryProgressionDecision covers that grant).
 ## Receipts here are in-memory fixtures; the signed-save cases prove forged
 ## state cannot mint the unlock. Not a human playthrough; HUMAN/RC2/V1 false.
 
@@ -53,9 +54,10 @@ func _run() -> void:
 	check(not campaign.progress["rosamere_unlocked"], "breakthrough_without_revelation_locked")
 
 	_complete_through(REVEAL)
-	check(campaign.progress["rosamere_unlocked"], "revelation_after_earned_prefix_unlocks")
-	check(state.is_secret_tenth_unlocked(), "secret_tenth_reports_unlocked")
-	check("rosamere" in state.selectable_roster_ids(false), "roster_shows_rosamere")
+	check(not campaign.progress["rosamere_unlocked"], "revelation_alone_keeps_rosamere_locked")
+	check(not state.is_secret_tenth_unlocked(), "secret_tenth_still_locked_after_revelation")
+	check("rosamere" not in state.selectable_roster_ids(false), "roster_hides_rosamere_after_revelation")
+	check(not campaign.final_record_available(), "final_record_waits_for_eight_routes")
 	check(not campaign.progress["yin_unlocked"] and not campaign.progress["yang_unlocked"], "cosmic_pair_still_locked")
 	check(not campaign.progress["routes"][ROUTE]["complete"], "route_not_falsely_complete")
 

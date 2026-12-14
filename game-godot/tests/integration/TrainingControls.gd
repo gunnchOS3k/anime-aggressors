@@ -126,7 +126,7 @@ func run() -> void:
 
 func _check_catalogue_guidance() -> void:
 	var ids: PackedStringArray = Catalog.roster_ids()
-	check(ids.size() == 9, "all_nine_canonical_catalogues_present")
+	check(ids.size() == 10 and ids.has("yin") and ids.has("yang") and ids.has("rosamere"), "all_ten_canonical_catalogues_present")
 	var forms := 0
 	for fighter in ids:
 		var catalogue: Dictionary = Catalog.build_fighter_catalog(str(fighter))

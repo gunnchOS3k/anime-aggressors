@@ -2,6 +2,8 @@ extends SceneTree
 
 ## Drives Fighter._start_move_by_command and checks the pin reminder.
 ## The reminder changes only when MoveRunner reports that resolved move id.
+## Training reports the start and waits for confirmed contact on damaging moves;
+## Versus move-list pins report success on start.
 
 const _PinSuccess = preload("res://scripts/training/pin_success.gd")
 
@@ -31,48 +33,60 @@ func _run() -> void:
 
 	var training = load("res://scripts/training/training_battle_scene.gd").new()
 	training.fighter1 = fighter
+	var training_hud := CanvasLayer.new()
+	root.add_child(training_hud)
+	training.hud = training_hud
 	training._ensure_move_list_access()
+	# Same connection TrainingBattleScene makes for each spawned actor.
+	var practice_started: Callable = training._practice_move_started.bind(fighter)
+	fighter.move_runner.move_started.connect(practice_started)
 	var pinned := {
 		"move_id": "neutral_special_projectile",
 		"display_name": "Neutral Special",
 		"input_glyphs": {"compact": "Special"},
+		"damage": 8.0,
 		"playable": true,
 	}
 	var other := {
 		"move_id": "up_special_recovery",
 		"display_name": "Recovery",
 		"input_glyphs": {"compact": "Up+Special"},
+		"damage": 0.0,
 		"playable": true,
 	}
 	check(_PinSuccess.pinned_prompt(pinned) != _PinSuccess.success_line(pinned), "prompt_distinct")
 	training._on_training_pin(pinned)
-	check(training._pin_reminder.text == _PinSuccess.pinned_prompt(pinned), "pin_sets_prompt")
-	check(not training._pin_reminder.text.contains("SUCCESS"), "pin_is_not_success")
+	var practice_prompt: String = training._pin_reminder.text
+	check(practice_prompt.begins_with("PRACTICE: Neutral Special  Special"), "pin_sets_prompt")
+	check(practice_prompt.contains("land a confirmed hit"), "damaging_pin_waits_for_contact")
 
 	fighter._start_move_by_command("special_up")
 	check(fighter.move_runner.current_move_id() == "up_special_recovery", "resolver_started_other")
-	check(training._pin_reminder.text == _PinSuccess.pinned_prompt(pinned), "mismatch_keeps_prompt")
+	check(training._pin_reminder.text == practice_prompt, "mismatch_keeps_prompt")
 
 	fighter._start_move_by_command("special_neutral")
 	check(fighter.move_runner.current_move_id() == "neutral_special_projectile", "resolver_started_pin")
-	check(training._pin_reminder.text == _PinSuccess.success_line(pinned), "match_sets_success")
+	check(training._pin_reminder.text == "MOVE STARTED: neutral_special_projectile · awaiting actual contact", "match_reports_start_not_hit")
 
 	fighter._start_move_by_command("special_up")
 	check(fighter.move_runner.current_move_id() == "up_special_recovery", "resolver_started_other_again")
-	check(training._pin_reminder.text == _PinSuccess.success_line(pinned), "success_stays_pinned")
+	check(training._pin_reminder.text.begins_with("MOVE STARTED: neutral_special_projectile"), "start_stays_pinned")
 
 	training._on_training_pin(other)
-	check(training._pin_reminder.text == _PinSuccess.pinned_prompt(other), "new_pin_restores_prompt")
+	var other_prompt: String = training._pin_reminder.text
+	check(other_prompt.begins_with("PRACTICE: Recovery") and other_prompt.contains("perform the action"), "new_pin_restores_prompt")
 	fighter._start_move_by_command("special_neutral")
-	check(training._pin_reminder.text == _PinSuccess.pinned_prompt(other), "new_pin_ignores_other_move")
+	check(training._pin_reminder.text == other_prompt, "new_pin_ignores_other_move")
 	fighter._start_move_by_command("special_up")
 	check(fighter.move_runner.current_move_id() == "up_special_recovery", "resolver_started_new_pin")
-	check(training._pin_reminder.text == _PinSuccess.success_line(other), "new_pin_matches")
+	check(training._pin_reminder.text == "MOVE STARTED: up_special_recovery · action observed", "new_pin_matches")
 
 	var blank := {"move_id": "", "display_name": "Blank", "input_glyphs": {"compact": ""}}
 	training._on_training_pin(blank)
+	var blank_prompt: String = training._pin_reminder.text
 	fighter._start_move_by_command("special_neutral")
-	check(training._pin_reminder.text == _PinSuccess.pinned_prompt(blank), "empty_pin_never_matches")
+	check(training._pin_reminder.text == blank_prompt, "empty_pin_never_matches")
+	fighter.move_runner.move_started.disconnect(practice_started)
 
 	var battle = load("res://scripts/battle/battle_scene.gd").new()
 	var hud := CanvasLayer.new()
