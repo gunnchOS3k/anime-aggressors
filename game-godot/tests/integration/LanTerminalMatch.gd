@@ -43,7 +43,10 @@ func host_run() -> void:
 	while Time.get_ticks_msec() < battle_deadline:
 		await physics_frame
 		if active_battle():break
-	if not active_battle():check(false,"actual_host_battle_started");return
+	if not active_battle():
+		var scene_name := current_scene.scene_file_path if current_scene != null else "none"
+		print("LAN_BATTLE_MISSING scene=", scene_name, " status=", lan.status, " guest_id=", lan.guest_id)
+		check(false,"actual_host_battle_started");return
 	battle=current_scene
 	var starting_epoch:int=lan.epoch
 	first_match_started()
@@ -104,6 +107,13 @@ func guest_run() -> void:
 	root.get_node("GameState").p1_fighter_id="juno-spark"
 	root.get_node("GameState").p1_body_variant="male"
 	check(lan.join("127.0.0.1",port)==OK,"real_guest_connect")
+	# Stay connected while the host loads BattleScene. A short physics-frame
+	# budget used to expire and drop the peer before the host could bind it.
+	var battle_deadline := Time.get_ticks_msec() + 45000
+	while Time.get_ticks_msec() < battle_deadline:
+		await physics_frame
+		if not lan.latest.is_empty() and bool(lan.latest.get("active", false)):
+			break
 	for i in range(first_match_budget()+300):
 		await physics_frame
 		if lan.latest.is_empty():continue
