@@ -48,15 +48,15 @@ func _on_private() -> void:
 
 func _on_unranked() -> void:
 	GameState.begin_online_queue("unranked")
-	var a := _mm.enqueue_unranked("LocalA")
-	var b := _mm.enqueue_unranked("LocalB")
+	var a: Dictionary = _mm.enqueue_unranked("LocalA")
+	var b: Dictionary = _mm.enqueue_unranked("LocalB")
 	_status.text = "Unranked: %s" % str(b if bool(b.get("paired")) else a)
 
 
 func _on_ranked() -> void:
 	GameState.begin_online_queue("ranked")
-	var a := _mm.enqueue_ranked("RankA")
-	var b := _mm.enqueue_ranked("RankB")
+	var a: Dictionary = _mm.enqueue_ranked("RankA")
+	var b: Dictionary = _mm.enqueue_ranked("RankB")
 	_status.text = "Ranked: %s" % str(b if bool(b.get("paired")) else a)
 
 
