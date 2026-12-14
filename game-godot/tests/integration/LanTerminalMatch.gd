@@ -31,9 +31,13 @@ func host_run() -> void:
 	gs.stage_id="training-grid";gs.stocks=1;gs.ruleset_id="stock-1";gs.match_type="stock";gs.match_timer_seconds=180
 	check(lan.host(port,"127.0.0.1")==OK,"real_ENet_server")
 	var ready=FileAccess.open(output.path_join("HOST_READY"),FileAccess.WRITE);ready.store_string("ready");ready.close()
-	for i in range(600):
+	# Physics frames finish faster than a second Godot process can boot.
+	# Keep the same guest-pick requirement and wait on the wall clock.
+	var guest_deadline := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < guest_deadline:
 		await physics_frame
 		if lan.guest_id>1 and lan.guest_pick_ready:break
+	print("LAN_HOST_GUEST guest_id=", lan.guest_id, " pick_ready=", lan.guest_pick_ready)
 	check(lan.start_match(),"host_starts_legal_one_stock_match")
 	for i in range(420):
 		await physics_frame
