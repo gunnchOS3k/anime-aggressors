@@ -104,6 +104,10 @@ func _run() -> void:
 	if shot_set == "earned" and campaign_save.is_empty():
 		campaign_save = EARNED_JOURNEY_SAVE
 	if not campaign_save.is_empty():
+		if shot_set == "earned" and not FileAccess.file_exists(campaign_save):
+			push_error("earned_save_missing:" + campaign_save)
+			router.quit_game(3)
+			return
 		var campaign = root.get_node("CampaignRuntime")
 		campaign.save_path = campaign_save
 		campaign.load_progress()
@@ -111,8 +115,9 @@ func _run() -> void:
 			var yin := bool(campaign.progress.get("yin_unlocked", false))
 			var yang := bool(campaign.progress.get("yang_unlocked", false))
 			var rosa := bool(campaign.progress.get("rosamere_unlocked", false))
-			print("EARNED_PROFILE save=", campaign_save, " yin=", yin, " yang=", yang, " rosamere=", rosa, " error=", campaign.last_error)
-			if not yin or not yang or not rosa:
+			var roster_ids: Array = state.selectable_roster_ids(false)
+			print("EARNED_PROFILE save=", campaign_save, " yin=", yin, " yang=", yang, " rosamere=", rosa, " count=", roster_ids.size(), " error=", campaign.last_error)
+			if not yin or not yang or not rosa or roster_ids.size() != 10 or "yin" not in roster_ids or "yang" not in roster_ids or "rosamere" not in roster_ids:
 				push_error("earned_profile_missing_authenticated_unlocks")
 				router.quit_game(3)
 				return
@@ -128,6 +133,13 @@ func _run() -> void:
 	else:
 		router.go("fighter_select")
 		if await wait_scene("FighterSelectScene.tscn"):
+			if current_scene.has_method("reload_selectable_roster"):
+				current_scene.reload_selectable_roster()
+			var shown: Array = current_scene.get("_roster")
+			if shown.size() != 10 or "rosamere" not in shown:
+				push_error("earned_select_showing:%s" % [shown])
+				router.quit_game(3)
+				return
 			await settle(60)
 			await shot("03_fighter_select_earned_ten")
 		await _battle("yin", "yang", "04_yin_vs_yang")
