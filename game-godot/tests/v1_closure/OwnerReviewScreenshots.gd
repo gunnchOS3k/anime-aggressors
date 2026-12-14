@@ -5,9 +5,13 @@ extends SceneTree
 ##   --set=earned             Fighter Select, Yin vs Yang, Rosamere vs Ember Vale,
 ##                            Rosamere Training; run on a profile that already
 ##                            earned all ten (EarnedRosterShippingJourney leaves one)
-##   --campaign-save=<user:// path>  signed campaign save to load first, e.g.
-##                            user://earned_roster_shipping_journey.json
+##   --campaign-save=<user:// path>  signed campaign save to load first.
+##                            Earned set defaults to the journey save below.
 ## Captures are review material only; they do not approve artwork.
+## The earned set refuses to run unless that save authenticates Yin, Yang and Rosamere.
+## It does not set unlock flags.
+
+const EARNED_JOURNEY_SAVE := "user://earned_roster_shipping_journey.json"
 
 var shots_dir := ""
 var shot_set := "locked"
@@ -53,7 +57,7 @@ func _battle(p1: String, p2: String, name: String) -> void:
 	await settle(10)
 	var roster: Array = current_scene.get("_roster")
 	if p1 not in roster or p2 not in roster:
-		push_error("not_selectable:%s/%s" % [p1, p2])
+		push_error("not_selectable:%s/%s roster=%s" % [p1, p2, roster])
 		return
 	current_scene.set("_cursor", roster.find(p1))
 	current_scene._on_lock_in_pressed()
@@ -89,13 +93,29 @@ func _run() -> void:
 		push_error("Need --shots and an aa-native- isolated profile")
 		quit(2)
 		return
+	# Review flags would show fighters without the signed journey. Clear them.
+	OS.set_environment("AA_V1_ROUTE_REVIEW", "")
+	OS.set_environment("AA_ROSAMERE_DEV_OVERRIDE", "")
+	OS.set_environment("AA_STEALTH_PRERELEASE", "")
 	DirAccess.make_dir_recursive_absolute(shots_dir)
+	DisplayServer.window_set_size(Vector2i(1280, 720))
 	router = root.get_node("SceneRouter")
 	state = root.get_node("GameState")
+	if shot_set == "earned" and campaign_save.is_empty():
+		campaign_save = EARNED_JOURNEY_SAVE
 	if not campaign_save.is_empty():
 		var campaign = root.get_node("CampaignRuntime")
 		campaign.save_path = campaign_save
 		campaign.load_progress()
+		if shot_set == "earned":
+			var yin := bool(campaign.progress.get("yin_unlocked", false))
+			var yang := bool(campaign.progress.get("yang_unlocked", false))
+			var rosa := bool(campaign.progress.get("rosamere_unlocked", false))
+			print("EARNED_PROFILE save=", campaign_save, " yin=", yin, " yang=", yang, " rosamere=", rosa, " error=", campaign.last_error)
+			if not yin or not yang or not rosa:
+				push_error("earned_profile_missing_authenticated_unlocks")
+				router.quit_game(3)
+				return
 	if shot_set == "locked":
 		router.go("main_menu")
 		if await wait_scene("MainMenuScene.tscn"):
