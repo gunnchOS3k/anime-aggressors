@@ -144,11 +144,12 @@ static func refresh_fighter_card(hud: Node, fighter: Node, mode: String = "") ->
 	return bool(result.get("ok", false))
 
 
-static func find_mounted_labels(hud: Node) -> Array:
+static func find_mounted_labels(hud: Node, include_hidden: bool = false) -> Array:
 	var out: Array = []
 	if hud == null:
 		return out
 	for child in hud.get_children():
-		if child is Label and str(child.name).begins_with(HUD_NAME) and child.visible:
-			out.append(child)
+		if child is Label and str(child.name).begins_with(HUD_NAME):
+			if include_hidden or child.visible:
+				out.append(child)
 	return out

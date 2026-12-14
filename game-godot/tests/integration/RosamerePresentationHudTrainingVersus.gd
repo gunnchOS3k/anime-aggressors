@@ -72,7 +72,7 @@ func run() -> void:
 		dialogue.skip_all()
 	await frames(90)
 	check(battle.fighter1 != null and str(battle.fighter1.fighter_id) == "rosamere", "versus_rosamere")
-	var versus_labels: Array = Hud.find_mounted_labels(battle.hud)
+	var versus_labels: Array = Hud.find_mounted_labels(battle.hud, true)
 	check(versus_labels.size() >= 1, "versus_card_mounted")
 	if versus_labels.size() >= 1:
 		var vtxt := str(versus_labels[0].text)
