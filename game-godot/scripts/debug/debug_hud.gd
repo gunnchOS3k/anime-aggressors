@@ -15,8 +15,17 @@ var hit_logs: Array = []
 
 func _ready() -> void:
 	layer = 100
+	if panel:
+		panel.clip_contents = true
+		panel.custom_minimum_size = Vector2(292, 200)
+		panel.offset_left = 8.0
+		panel.offset_top = 8.0
+		panel.offset_right = 308.0
+		panel.offset_bottom = 228.0
 	if label:
-		label.scroll_active = false
+		label.fit_content = false
+		label.scroll_active = true
+		label.custom_minimum_size = Vector2(276, 184)
 
 func bind_fighters(list: Array) -> void:
 	fighters = list
@@ -69,14 +78,13 @@ func _update_text() -> void:
 		var name: String = f.data.get("displayName", "?")
 		var sm = f.state_machine
 		var state: String = sm.current_state if sm else "?"
-		var proxy := " [color=yellow]PROXY — NOT FINAL ART[/color]"
 		var mr := ""
 		if f.move_runner:
 			mr = f.move_runner.debug_summary()
 		var combat := {}
 		if f.has_method("debug_combat_summary"):
 			combat = f.debug_combat_summary()
-		lines.append("%s%s" % [name, proxy])
+		lines.append(name)
 		lines.append("  %.1f%% x%d aura:%d aura_level:%d state:%s" % [
 			float(f.damage_percent), f.stocks, int(f.aura),
 			combat.get("aura_level", f.get_aura_level() if f.has_method("get_aura_level") else 0),

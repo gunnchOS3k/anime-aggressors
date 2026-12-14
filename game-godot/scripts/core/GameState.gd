@@ -737,6 +737,26 @@ func production_stage_ids() -> Array:
 	return data.get("stages", [])
 
 
+func shipping_stage_ids() -> Array:
+	## Player-facing destinations. Expanded layouts stay in the registry and out of normal select.
+	var launch := [
+		"training-grid",
+		"skyline-arena",
+		"neon-rooftops",
+		"cascade-foundry",
+		"void-pier",
+		"ember-courtyard",
+	]
+	var known := {}
+	for id in production_stage_ids():
+		known[str(id)] = true
+	var out: Array = []
+	for id in launch:
+		if known.has(str(id)):
+			out.append(id)
+	return out
+
+
 func competitive_stage_ids() -> Array:
 	var out: Array = []
 	for id in production_stage_ids():

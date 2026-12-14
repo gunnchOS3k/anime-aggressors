@@ -14,6 +14,7 @@ const _ArtOverlay := preload("res://scripts/visual/art_source_review_overlay.gd"
 const _AssetResolver := preload("res://scripts/visual/fighter_asset_resolver.gd")
 const _Announcer := preload("res://scripts/audio/fighter_announcer.gd")
 const _Callout := preload("res://scripts/ui/lockin_name_callout.gd")
+const _Appearance := preload("res://scripts/visual/appearance_collection.gd")
 
 var _roster: Array = []
 var _cursor: int = 0
@@ -50,6 +51,11 @@ var _move_list_btn: Button
 ## global_script_class_cache being warm before --import completes.
 var _flourish: Node
 var _flourish_btn: Button
+var _preview_chrome: VBoxContainer
+var _collection_original_btn: Button
+var _collection_living_btn: Button
+var _undertone_row: HBoxContainer
+var _reset_look_btn: Button
 var _motion_label: Label
 var _last_accel: Vector3 = Vector3.ZERO
 var _shake_cooldown_ms: int = 0
@@ -77,7 +83,10 @@ func _ready() -> void:
 	_ensure_preview_host()
 	_skin_preview_frame()
 	_layout_action_bar_safe()
+	_ensure_preview_chrome()
 	_ensure_body_variant_controls()
+	_ensure_collection_controls()
+	_layout_preview_chrome()
 	if _PresentationGates.showcase_flourish_enabled:
 		_ensure_showcase_flourish()
 	_build_grid()
@@ -87,6 +96,8 @@ func _ready() -> void:
 		_ensure_select_move_list_button()
 	if _PresentationGates.showcase_flourish_enabled:
 		_ensure_flourish_controls()
+	_layout_preview_chrome()
+	call_deferred("_layout_preview_chrome")
 	Vxp2GlyphScript.attach(self, ["confirm", "back"])
 	Vxp2A11yScript.apply(self)
 	_update_start_match_cta()
@@ -94,12 +105,69 @@ func _ready() -> void:
 	_ensure_lockin_callout()
 
 
-func _ensure_body_variant_controls() -> void:
-	## Flow: choose fighter → choose Male/Female → lock. Seven tiles only.
-	if _variant_male_btn != null:
+func reload_selectable_roster() -> void:
+	_roster = GameState.selectable_roster_ids()
+	if _cursor >= _roster.size():
+		_cursor = maxi(0, _roster.size() - 1)
+	_build_grid()
+	_refresh()
+	_update_preview(_cursor, false)
+
+
+func _ensure_preview_chrome() -> void:
+	if _preview_chrome != null and is_instance_valid(_preview_chrome):
 		return
 	var host := get_node_or_null("%PreviewHost") as Control
-	var parent: Control = host if host else self
+	if host != null and host.get_parent() != null and str(host.get_parent().name) == "PreviewColumn":
+		var column := host.get_parent()
+		var row := column.get_parent()
+		if row != null:
+			var at := column.get_index()
+			column.remove_child(host)
+			row.add_child(host)
+			row.move_child(host, at)
+		column.queue_free()
+	_preview_chrome = VBoxContainer.new()
+	_preview_chrome.name = "PreviewChrome"
+	_preview_chrome.z_index = 8
+	_preview_chrome.mouse_filter = Control.MOUSE_FILTER_STOP
+	_preview_chrome.add_theme_constant_override("separation", 4)
+	add_child(_preview_chrome)
+
+
+func _layout_preview_chrome() -> void:
+	var host := get_node_or_null("%PreviewHost") as Control
+	var vp := get_viewport().get_visible_rect().size
+	if vp.y < 32.0:
+		vp = Vector2(1280, 720)
+	if host != null:
+		host.custom_minimum_size = Vector2(230, 220)
+		host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		host.clip_contents = true
+	var column_w := 236.0
+	var right := 16.0
+	var chrome_h := 208.0
+	var bar_top := vp.y - 140.0
+	if action_bar != null and is_instance_valid(action_bar):
+		bar_top = action_bar.global_position.y
+	if _preview_chrome != null:
+		_preview_chrome.clip_contents = true
+		_preview_chrome.custom_minimum_size = Vector2(0, 0)
+		_preview_chrome.position = Vector2(vp.x - right - column_w, bar_top - chrome_h - 6.0)
+		_preview_chrome.size = Vector2(column_w, chrome_h)
+	_place_preview_model()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_SIZE_CHANGED:
+		_layout_preview_chrome()
+
+
+func _ensure_body_variant_controls() -> void:
+	## Flow: choose fighter → choose Male/Female → lock. Same fighter either way.
+	if _variant_male_btn != null:
+		return
+	var parent: Control = _preview_chrome if _preview_chrome != null else self
 	var row := HBoxContainer.new()
 	row.name = "BodyVariantRow"
 	row.add_theme_constant_override("separation", 8)
@@ -137,15 +205,134 @@ func _ensure_body_variant_controls() -> void:
 	var col := VBoxContainer.new()
 	col.name = "BodyVariantControls"
 	col.z_index = 4
-	col.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	col.offset_left = 8.0
-	col.offset_top = 6.0
-	col.offset_right = -8.0
-	col.offset_bottom = 78.0
 	col.add_child(row)
 	col.add_child(_variant_hint)
 	parent.add_child(col)
 	_sync_gray_route_visibility()
+
+
+func _ensure_collection_controls() -> void:
+	if _collection_original_btn != null:
+		return
+	var parent: Control = _preview_chrome if _preview_chrome != null else self
+	var row := VBoxContainer.new()
+	row.name = "AppearanceCollectionRow"
+	row.add_theme_constant_override("separation", 4)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_collection_original_btn = Button.new()
+	_collection_original_btn.name = "OriginalSpectrum"
+	_collection_original_btn.text = "Original Spectrum"
+	_collection_original_btn.toggle_mode = true
+	_collection_original_btn.custom_minimum_size = Vector2(0, 32)
+	_collection_original_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_collection_original_btn.pressed.connect(func() -> void: _apply_collection(_Appearance.ORIGINAL))
+	_collection_living_btn = Button.new()
+	_collection_living_btn.name = "LivingLegends"
+	_collection_living_btn.text = "Living Legends"
+	_collection_living_btn.toggle_mode = true
+	_collection_living_btn.tooltip_text = "Provisional experimental look. Same fighter, no purchase."
+	_collection_living_btn.custom_minimum_size = Vector2(0, 32)
+	_collection_living_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_collection_living_btn.pressed.connect(func() -> void: _apply_collection(_Appearance.LIVING))
+	row.add_child(_collection_original_btn)
+	row.add_child(_collection_living_btn)
+	parent.add_child(row)
+	_undertone_row = HBoxContainer.new()
+	_undertone_row.name = "SkinUndertoneRow"
+	_undertone_row.add_theme_constant_override("separation", 6)
+	for spec in [["Warm", 1.0], ["Neutral", 0.0], ["Cool", -1.0]]:
+		var btn := Button.new()
+		btn.text = str(spec[0])
+		btn.toggle_mode = true
+		btn.custom_minimum_size = Vector2(72, 30)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var tone := float(spec[1])
+		btn.pressed.connect(func() -> void: _apply_undertone(tone))
+		btn.set_meta("undertone", tone)
+		_undertone_row.add_child(btn)
+	parent.add_child(_undertone_row)
+	_reset_look_btn = Button.new()
+	_reset_look_btn.name = "ResetLook"
+	_reset_look_btn.text = "Reset to Original"
+	_reset_look_btn.custom_minimum_size = Vector2(0, 30)
+	_reset_look_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_reset_look_btn.pressed.connect(_reset_look)
+	parent.add_child(_reset_look_btn)
+	_sync_collection_controls()
+
+
+func _focused_fighter_id() -> String:
+	if _roster.is_empty():
+		return ""
+	return str(_roster[_cursor])
+
+
+func _apply_collection(collection: String) -> void:
+	var fid := _focused_fighter_id()
+	if fid.is_empty():
+		return
+	var pref := _Appearance.preference(fid)
+	if not _Appearance.set_preference(fid, collection, float(pref.get("undertone", 0.0))):
+		return
+	_sync_collection_controls()
+	_rebake_tiles()
+	_preview_fighter_id = ""
+	_update_preview(_cursor, false)
+
+
+func _apply_undertone(tone: float) -> void:
+	var fid := _focused_fighter_id()
+	if fid.is_empty():
+		return
+	var pref := _Appearance.preference(fid)
+	var collection := str(pref.get("collection", _Appearance.ORIGINAL))
+	if collection != _Appearance.LIVING:
+		collection = _Appearance.LIVING
+	_Appearance.set_preference(fid, collection, tone)
+	_sync_collection_controls()
+	_rebake_tiles()
+	_preview_fighter_id = ""
+	_update_preview(_cursor, false)
+
+
+func _reset_look() -> void:
+	var fid := _focused_fighter_id()
+	if fid.is_empty():
+		return
+	_Appearance.reset_fighter(fid)
+	_sync_collection_controls()
+	_rebake_tiles()
+	_preview_fighter_id = ""
+	_update_preview(_cursor, false)
+
+
+func _sync_collection_controls() -> void:
+	if _collection_original_btn == null:
+		return
+	var fid := _focused_fighter_id()
+	var pref := _Appearance.preference(fid if not fid.is_empty() else "ember-vale")
+	var collection := str(pref.get("collection", _Appearance.ORIGINAL))
+	var tone := float(pref.get("undertone", 0.0))
+	_collection_original_btn.set_pressed_no_signal(collection == _Appearance.ORIGINAL)
+	_collection_living_btn.set_pressed_no_signal(collection == _Appearance.LIVING)
+	if _undertone_row != null:
+		_undertone_row.visible = collection == _Appearance.LIVING
+		for child in _undertone_row.get_children():
+			if child is Button:
+				(child as Button).set_pressed_no_signal(is_equal_approx(float(child.get_meta("undertone", 99.0)), tone))
+	if _variant_hint != null:
+		_variant_hint.text = "Same fighter. Living Legends is provisional."
+
+
+func _rebake_tiles() -> void:
+	for i in _tiles.size():
+		var tile: Button = _tiles[i]
+		var sil := tile.get_node_or_null("VBox/Silhouette") as Control
+		if sil == null or not sil.has_method("configure"):
+			continue
+		var id := str(_roster[i])
+		var data: Dictionary = GameState.load_fighter(id)
+		sil.configure(id, Color(data.get("color", Color.WHITE)), Color(data.get("auraColor", Color.WHITE)))
 
 
 func _sync_gray_route_visibility() -> void:
@@ -233,7 +420,7 @@ func _layout_action_bar_safe() -> void:
 	if host and vp.y < 640.0:
 		host.custom_minimum_size = Vector2(200, 220)
 	elif host:
-		host.custom_minimum_size = Vector2(240, 280)
+		host.custom_minimum_size = Vector2(220, 130)
 	_place_preview_model()
 
 
@@ -270,19 +457,15 @@ func _ensure_flourish_controls() -> void:
 		return
 	if _flourish_btn != null:
 		return
-	var host := get_node_or_null("%PreviewHost") as Control
 	_flourish_btn = Button.new()
+	_flourish_btn.name = "Showcase"
 	_flourish_btn.text = "Showcase"
-	_flourish_btn.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_flourish_btn.offset_left = 8.0
-	_flourish_btn.offset_right = -8.0
-	_flourish_btn.offset_top = -40.0
-	_flourish_btn.offset_bottom = -6.0
+	_flourish_btn.custom_minimum_size = Vector2(0, 32)
+	_flourish_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_flourish_btn.pressed.connect(func(): _try_showcase_flourish("touch"))
-	if host != null:
-		host.add_child(_flourish_btn)
-	else:
-		add_child(_flourish_btn)
+	var parent: Control = _preview_chrome if _preview_chrome != null else self
+	parent.add_child(_flourish_btn)
+	parent.move_child(_flourish_btn, 0)
 
 
 func _try_showcase_flourish(source: String) -> void:
@@ -379,7 +562,7 @@ func _ensure_preview_host() -> void:
 		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(host)
 	else:
-		host.custom_minimum_size = Vector2(240, 280)
+		host.custom_minimum_size = Vector2(220, 130)
 		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	host.clip_contents = true
 	_preview_model = host.get_node_or_null("SelectModel") as Node2D
@@ -399,9 +582,18 @@ func _place_preview_model() -> void:
 	if size.y < 32.0:
 		size = host.custom_minimum_size
 	if size.y < 32.0:
-		size = Vector2(240, 280)
+		size = Vector2(240, 220)
+	var figure_h := size.y
+	if _preview_chrome != null and is_instance_valid(_preview_chrome):
+		var room := _preview_chrome.global_position.y - host.global_position.y - 8.0
+		if room > 80.0:
+			figure_h = minf(figure_h, room)
+	var sprite := Vector2(256.0, 320.0) * 0.48
+	var fit := minf((size.x - 12.0) / sprite.x, (figure_h - 12.0) / sprite.y)
+	fit = clampf(fit, 0.28, 1.15)
 	_preview_model.z_index = 0
-	_preview_model.position = Vector2(size.x * 0.5, size.y * 0.60)
+	_preview_model.scale = Vector2(fit, fit)
+	_preview_model.position = Vector2(size.x * 0.5, figure_h * 0.56)
 
 
 func _build_grid() -> void:
@@ -648,6 +840,7 @@ func assert_preview_visibility_invariant() -> Dictionary:
 
 func _refresh() -> void:
 	_sync_gray_route_visibility()
+	_sync_collection_controls()
 	var p1: Dictionary = GameState.load_fighter(_roster[_p1_pick])
 	var p2: Dictionary = GameState.load_fighter(_roster[_p2_pick])
 	var focus_id: String = _roster[_cursor]

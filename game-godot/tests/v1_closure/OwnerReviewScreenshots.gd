@@ -3,8 +3,8 @@ extends SceneTree
 ##   --shots=<absolute dir>   output directory
 ##   --set=locked             Main Menu and Fighter Select on the current profile
 ##   --set=earned             Fighter Select, Yin vs Yang, Rosamere vs Ember Vale,
-##                            Rosamere Training; run on a profile that already
-##                            earned all ten (EarnedRosterShippingJourney leaves one)
+##                            Rosamere Training. Loads the signed journey save
+##                            unless --campaign-save= names another file.
 ##   --campaign-save=<user:// path>  signed campaign save to load first.
 ##                            Earned set defaults to the journey save below.
 ## Captures are review material only; they do not approve artwork.
@@ -17,6 +17,7 @@ var shots_dir := ""
 var shot_set := "locked"
 var campaign_save := ""
 var written: Array = []
+var roster_ids: Array = []
 var router
 var state
 
@@ -115,7 +116,7 @@ func _run() -> void:
 			var yin := bool(campaign.progress.get("yin_unlocked", false))
 			var yang := bool(campaign.progress.get("yang_unlocked", false))
 			var rosa := bool(campaign.progress.get("rosamere_unlocked", false))
-			var roster_ids: Array = state.selectable_roster_ids(false)
+			roster_ids = state.selectable_roster_ids(false)
 			print("EARNED_PROFILE save=", campaign_save, " yin=", yin, " yang=", yang, " rosamere=", rosa, " count=", roster_ids.size(), " error=", campaign.last_error)
 			if not yin or not yang or not rosa or roster_ids.size() != 10 or "yin" not in roster_ids or "yang" not in roster_ids or "rosamere" not in roster_ids:
 				push_error("earned_profile_missing_authenticated_unlocks")
@@ -142,6 +143,16 @@ func _run() -> void:
 				return
 			await settle(60)
 			await shot("03_fighter_select_earned_ten")
+			if current_scene.has_method("reload_selectable_roster"):
+				var rose_at: int = roster_ids.find("rosamere")
+				if rose_at >= 0:
+					current_scene.set("_cursor", rose_at)
+					if current_scene.has_method("_update_preview"):
+						current_scene._update_preview(rose_at, false)
+					if current_scene.has_method("_refresh"):
+						current_scene._refresh()
+					await settle(40)
+					await shot("03b_rosamere_original_spectrum_preview")
 		await _battle("yin", "yang", "04_yin_vs_yang")
 		await _battle("rosamere", "ember-vale", "05_rosamere_vs_ember")
 		state.mode = "training"

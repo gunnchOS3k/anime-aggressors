@@ -18,7 +18,7 @@ func _ready() -> void:
 	if str(GameState.mode) != "training":
 		GameState.begin_training()
 	_roster = GameState.training_roster_ids()
-	_stages = GameState.production_stage_ids()
+	_stages = GameState.shipping_stage_ids()
 	if _stages.is_empty():
 		_stages = ["training-grid", "skyline-arena"]
 	super._ready()
