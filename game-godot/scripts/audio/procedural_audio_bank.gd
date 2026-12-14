@@ -37,6 +37,23 @@ static func ensure_bus_player(host: Node = null) -> Node:
 	return _players_root
 
 
+static func _import_remap_dest(source_res_path: String) -> String:
+	var sidecar := "%s.import" % source_res_path
+	if not FileAccess.file_exists(sidecar):
+		return ""
+	var cfg := ConfigFile.new()
+	if cfg.load(sidecar) != OK:
+		return ""
+	return str(cfg.get_value("remap", "path", ""))
+
+
+static func _imported_sample_present(source_res_path: String) -> bool:
+	var dest := _import_remap_dest(source_res_path)
+	if dest.is_empty():
+		return true
+	return FileAccess.file_exists(dest)
+
+
 static func load_stream(path: String) -> AudioStream:
 	if path.is_empty():
 		return null
@@ -45,10 +62,15 @@ static func load_stream(path: String) -> AudioStream:
 	if not ResourceLoader.exists(path) and not FileAccess.file_exists(path):
 		return null
 	var stream: AudioStream = null
+	# When a sidecar remaps to .godot/imported but import was never run, `load(path)`
+	# logs missing-import noise even though the source WAV is present (e.g. collectible_v1 whiff).
+	if FileAccess.file_exists(path) and not _imported_sample_present(path):
+		stream = AudioStreamWAV.load_from_file(path) as AudioStream
 	# Prefer imported AudioStreamWAV after a clean `godot --import`.
-	if ResourceLoader.exists(path):
+	if stream == null and ResourceLoader.exists(path) and _imported_sample_present(path):
 		stream = load(path) as AudioStream
-	# Fallback when .import remaps exist but .godot/imported/*.sample is absent.
+	if stream == null and ResourceLoader.exists(path):
+		stream = load(path) as AudioStream
 	if stream == null and FileAccess.file_exists(path):
 		stream = AudioStreamWAV.load_from_file(path) as AudioStream
 	if stream == null:

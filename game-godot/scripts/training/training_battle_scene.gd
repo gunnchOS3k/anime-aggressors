@@ -41,6 +41,7 @@ const MOVE_LIST_PANEL := preload("res://scripts/ui/move_list_panel.gd")
 const MOVE_BROWSER := preload("res://scripts/training/move_browser.gd")
 const _RosamereForms = preload("res://scripts/combat/rosamere_form_selection.gd")
 const _RosamerePresentationHud = preload("res://scripts/ui/rosamere_presentation_hud.gd")
+const _PinSuccess := preload("res://scripts/training/pin_success.gd")
 
 var _move_list_panel: Control
 var _move_browser: Control
@@ -329,7 +330,7 @@ func _on_grab(info: Dictionary) -> void:
 func _practice_move_started(_move: String, actor) -> void:
 	_link_practice.move_started(actor, _move)
 	_practice.move_started(actor.slot, actor.move_runner.activation_id, actor.move_runner.move_data)
-	if actor == fighter1 and _pinned_entry.get("move_id", "") == _move:
+	if actor == fighter1 and _PinSuccess.matches(_pinned_entry, _move):
 		_pin_reminder.text = "MOVE STARTED: %s · %s" % [_move, "awaiting actual contact" if float(_pinned_entry.get("damage", 0.0)) > 0 else "action observed"]
 
 

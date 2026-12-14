@@ -1573,6 +1573,10 @@ func _try_grab_connect() -> void:
 	# cannot return the victim to idle or later emit its old hitbox/projectile.
 	opp.move_runner.cancel()
 	opp.hitbox.monitoring = false
+	# Retire the grab startup runner once hold owns the pair. Hold timing and
+	# throws stay on tick_grab_hold / execute_throw, not the old grab move.
+	_cancel_grab_runner()
+	hitbox.monitoring = false
 	grab_event.emit({"result": "success", "target": opp.fighter_id})
 
 
@@ -1611,7 +1615,8 @@ func execute_throw() -> void:
 func _emit_grab_whiff(reason: String) -> void:
 	if move_runner==null or _grab_whiff_activation==move_runner.activation_id:return
 	_grab_whiff_activation=move_runner.activation_id
-	grab_event.emit({"result":"whiff","reason":reason})
+	var playback: Dictionary = preload("res://scripts/audio/v1_candidate_sfx.gd").play_event(fighter_id, "whiff", self)
+	grab_event.emit({"result":"whiff","reason":reason,"playback":playback})
 
 func _update_hitbox_from_move(move: Dictionary) -> void:
 	var boxes: Array = move.get("hitboxes", [])
