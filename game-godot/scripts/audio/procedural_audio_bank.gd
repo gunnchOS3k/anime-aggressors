@@ -133,6 +133,17 @@ static func _retire_playback(player: AudioStreamPlayer) -> void:
 	player.stream = null
 
 
+## Exit path: stop every bank voice and drop cached streams. The audio server
+## frees stopped playbacks on a later main-loop iteration, so callers must let
+## at least two frames pass before quitting.
+static func release_all() -> void:
+	for player in active_players():
+		if player is AudioStreamPlayer:
+			_retire_playback(player)
+		player.queue_free()
+	_cache.clear()
+
+
 static func retire_scene_audio(scene: Node) -> void:
 	for player in active_players():
 		if player is AudioStreamPlayer and int(player.get_meta("audio_scene_owner", 0)) == scene.get_instance_id():

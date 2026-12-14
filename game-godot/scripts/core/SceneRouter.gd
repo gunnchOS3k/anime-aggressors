@@ -109,3 +109,36 @@ func go_build_info(return_scene: String = "settings") -> void:
 	if identity != null:
 		identity.return_scene = return_scene
 	go("build_info")
+
+
+var _quitting := false
+
+func _ready() -> void:
+	get_tree().set_auto_accept_quit(false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		quit_game()
+
+
+## Ordinary exit. Stops bank audio, kills tree tweens and unloads the scene,
+## then waits for the audio server to free stopped playbacks before quitting.
+func quit_game(exit_code: int = 0) -> void:
+	if _quitting:
+		return
+	_quitting = true
+	var tree := get_tree()
+	preload("res://scripts/audio/procedural_audio_bank.gd").release_all()
+	for tween in tree.get_processed_tweens():
+		tween.kill()
+	if tree.current_scene != null:
+		tree.unload_current_scene()
+	# The mixer thread retires stopped voices on its own clock; headless frames
+	# can finish faster than one mix period.
+	var deadline := Time.get_ticks_msec() + 150
+	var waited := 0
+	while waited < 3 or Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		waited += 1
+	tree.quit(exit_code)

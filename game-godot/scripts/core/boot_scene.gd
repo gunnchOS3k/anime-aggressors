@@ -44,6 +44,8 @@ func _ready() -> void:
 	_build_visuals()
 	_start_ambient_motion()
 	await _preload_resources()
+	if not is_inside_tree():
+		return
 	_present_title_screen()
 	_show_cameo(0)
 
@@ -219,6 +221,8 @@ func _preload_resources() -> void:
 		if ResourceLoader.exists(path):
 			ResourceLoader.load(path)
 		_progress.value = float(i + 1)
+		if not is_inside_tree():
+			return
 		await get_tree().process_frame
 	_progress.visible = false
 
@@ -229,7 +233,10 @@ func _present_title_screen() -> void:
 		intro.parallel().tween_property(_title, "modulate:a", 1.0, 0.55)
 	if _tagline:
 		intro.parallel().tween_property(_tagline, "modulate:a", 1.0, 0.65).set_delay(0.15)
-	await intro.finished
+	intro.finished.connect(_on_title_intro_finished)
+
+
+func _on_title_intro_finished() -> void:
 	_ready_to_start = true
 	_start_button.visible = true
 	_start_button.modulate.a = 0.0
@@ -244,7 +251,10 @@ func _on_start_game_pressed() -> void:
 	_start_button.disabled = true
 	var out := create_tween()
 	out.tween_property(self, "modulate:a", 0.0, 0.35)
-	await out.finished
+	out.finished.connect(_on_title_out_finished)
+
+
+func _on_title_out_finished() -> void:
 	SceneRouter.mark_boot_title_shown()
 	_enter_main_menu_immediate()
 

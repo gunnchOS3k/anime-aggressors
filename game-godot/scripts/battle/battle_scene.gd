@@ -173,7 +173,10 @@ func _ready() -> void:
 			if _story_objective != null and _story_objective.kind in ["FIRST_LOSS","PRISMATIC_TRANSFORMATION"] and actor == fighter2:
 				actor.model_3d.set_cinematic_expression("grief" if _story_objective.kind == "FIRST_LOSS" else "determination")
 			else: actor.model_3d.set_cinematic_expression("")
-	await _run_countdown()
+	_run_countdown()
+
+
+func _begin_fight() -> void:
 	if _network_abandoned: return
 	fighter1.controls_enabled = true
 	fighter2.controls_enabled = true
@@ -439,18 +442,42 @@ func _connect_hitboxes(attacker, defender) -> void:
 		attacker.hit_resolver.resolve(attacker, defender, move, attacker.damage_percent)
 	)
 
+var _countdown_step := 0
+var _countdown_timer: Timer
+
+## Pausable scene-owned countdown. Leaving the battle frees the timer, so no
+## suspended call or tree timer outlives the scene.
 func _run_countdown() -> void:
-	for i in range(3, 0, -1):
-		if _network_abandoned: return
+	_countdown_step = 3
+	if countdown_label:
+		countdown_label.text = str(_countdown_step)
+	_countdown_timer = Timer.new()
+	_countdown_timer.name = "CountdownTimer"
+	_countdown_timer.one_shot = true
+	_countdown_timer.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_countdown_timer.timeout.connect(_on_countdown_tick)
+	add_child(_countdown_timer)
+	_countdown_timer.start(1.0)
+
+
+func _on_countdown_tick() -> void:
+	if _network_abandoned:
+		_countdown_timer.queue_free()
+		return
+	_countdown_step -= 1
+	if _countdown_step > 0:
 		if countdown_label:
-			countdown_label.text = str(i)
-		await get_tree().create_timer(1.0, false).timeout
-	if _network_abandoned: return
-	if countdown_label:
-		countdown_label.text = "FIGHT!"
-	await get_tree().create_timer(0.6, false).timeout
-	if countdown_label:
-		countdown_label.visible = false
+			countdown_label.text = str(_countdown_step)
+		_countdown_timer.start(1.0)
+	elif _countdown_step == 0:
+		if countdown_label:
+			countdown_label.text = "FIGHT!"
+		_countdown_timer.start(0.6)
+	else:
+		if countdown_label:
+			countdown_label.visible = false
+		_countdown_timer.queue_free()
+		_begin_fight()
 
 func _physics_process(delta: float) -> void:
 	if _network_abandoned: return

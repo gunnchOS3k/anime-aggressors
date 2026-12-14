@@ -63,7 +63,7 @@ func _ensure_vs_chrome() -> void:
 func _play_intro_ceremony() -> void:
 	if Vxp2BrandScript.reduce_motion_active():
 		modulate.a = 1.0
-		await get_tree().create_timer(0.85).timeout
+		await _scene_wait(0.85)
 		return
 	modulate.a = 0.0
 	var fade := create_tween()
@@ -76,7 +76,18 @@ func _play_intro_ceremony() -> void:
 			var side := -1.0 if str(child.name).ends_with("P1") else 1.0
 			fade.tween_property(child, "modulate:a", 1.0, 0.45).set_delay(0.12 if side < 0 else 0.22)
 			fade.tween_property(child, "scale", Vector2.ONE, 0.5).set_delay(0.12 if side < 0 else 0.22).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	await get_tree().create_timer(2.2).timeout
+	await _scene_wait(2.2)
+
+
+## Scene-owned wait: leaving the scene frees the timer and the suspended call.
+func _scene_wait(seconds: float) -> void:
+	var timer := Timer.new()
+	timer.one_shot = true
+	timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(timer)
+	timer.start(seconds)
+	await timer.timeout
+	timer.queue_free()
 
 
 func _spawn_portrait(fighter_data: Dictionary, left: bool) -> void:

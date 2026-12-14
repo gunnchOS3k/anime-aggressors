@@ -103,7 +103,7 @@ func request_exit() -> void:
 func _request_exit() -> void:
 	var now := Time.get_ticks_msec()
 	if _exit_armed and now - _exit_arm_time_msec < 2000:
-		get_tree().quit()
+		SceneRouter.quit_game()
 		return
 	_exit_armed = true
 	_exit_arm_time_msec = now
