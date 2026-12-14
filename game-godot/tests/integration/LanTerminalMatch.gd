@@ -71,12 +71,19 @@ func host_run() -> void:
 	check(route_is("ResultsScene.tscn") and gs.last_winner_slot==expected_first_winner(),"host_actual_results_match_winner")
 	if not route_is("ResultsScene.tscn"):return
 	check(gs.career_matches==career_before+1,"host_awards_real_result_once")
-	print("LAN_REMATCH phase=", lan.latest.get("phase", ""), " closed=", lan.latest.get("closed", false), " focus=", root.gui_get_focus_owner())
+	var layout_deadline := Time.get_ticks_msec() + 2000
+	while current_scene.rematch_btn.size.x < 8.0 and Time.get_ticks_msec() < layout_deadline:
+		await process_frame
+	print("LAN_REMATCH phase=", lan.latest.get("phase", ""), " closed=", lan.latest.get("closed", false), " focus=", root.gui_get_focus_owner(), " paused=", root.get_tree().paused, " size=", current_scene.rematch_btn.size, " disabled=", current_scene.rematch_btn.disabled)
 	await click(current_scene.rematch_btn)
 	check(lan.local_rematch_ready or lan.epoch>starting_epoch,"host_actual_UI_requests_rematch")
-	for i in range(480):
+	# The guest's results click is on another process. Physics frames here
+	# finish before that click arrives, so wait on the wall clock.
+	var rematch_deadline := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < rematch_deadline:
 		await physics_frame
 		if lan.epoch>starting_epoch and active_battle():break
+	print("LAN_REMATCH_WAIT epoch=", lan.epoch, " start=", starting_epoch, " local=", lan.local_rematch_ready, " remote=", lan.remote_rematch_ready, " active=", active_battle())
 	check(lan.epoch==starting_epoch+1 and active_battle(),"both_consents_start_new_epoch_BattleScene")
 	if not active_battle():return
 	battle=current_scene
@@ -136,9 +143,10 @@ func guest_run() -> void:
 	await frames(30)
 	await click(current_scene.rematch_btn)
 	check(lan.local_rematch_ready or lan.epoch>old_epoch,"guest_actual_UI_requests_rematch")
-	for i in range(480):
+	var rematch_deadline := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < rematch_deadline:
 		await physics_frame
-		if lan.epoch>old_epoch and lan.latest.get("active",false):break
+		if lan.epoch>old_epoch and bool(lan.latest.get("active", false)):break
 	check(lan.epoch==old_epoch+1 and "_lan_replica" in current_scene and current_scene._lan_replica!=null,"guest_new_epoch_real_BattleScene")
 	if lan.epoch<=old_epoch:return
 	for i in range(240):

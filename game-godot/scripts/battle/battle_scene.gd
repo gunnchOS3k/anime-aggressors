@@ -978,6 +978,9 @@ func _on_story_result_sequence_finished(generation: int) -> void:
 
 func _show_results() -> void:
 	if _match_finished and get_tree().current_scene == self:
+		# A walk-off pause request can freeze the SceneTree before the stock
+		# commits. Results is a new scene and must receive the rematch button.
+		_clear_pause_for_nav()
 		SceneRouter.go("results")
 
 

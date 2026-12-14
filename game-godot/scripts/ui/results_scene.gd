@@ -20,6 +20,9 @@ var _victory_canonical: bool = false
 
 
 func _ready() -> void:
+	# Navigation out of a paused BattleScene must not leave Results inert.
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
 	_ensure_results_feedback_button()
 	super._ready()
 	Vxp2BrandScript.apply_surface_chrome(self, {"title_size": Vxp2BrandScript.TYPE_HERO})
