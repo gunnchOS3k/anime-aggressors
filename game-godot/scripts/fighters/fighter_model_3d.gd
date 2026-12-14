@@ -19,6 +19,7 @@ const _PresentationCache = preload("res://scripts/visual/fighter_presentation_ca
 const _ArtDirection = preload("res://scripts/visual/art_direction_contract.gd")
 const _FacingContract = preload("res://scripts/combat/fighter_facing_contract.gd")
 const _ElementalMaterial = preload("res://scripts/visual/elemental_material_contract.gd")
+const _Appearance = preload("res://scripts/visual/appearance_collection.gd")
 const _SignaturePresentation = preload("res://scripts/visual/signature_move_presentation.gd")
 const _GeometryFit = preload("res://scripts/visual/geometry_auto_fit.gd")
 const _V16Body = preload("res://scripts/visual/v16_art_direction_body.gd")
@@ -49,6 +50,7 @@ var _stylized: Node3D
 var _animation_controller: Node
 var _training_physics_clock := false
 var _material_controller: Node
+var _retired_materials: Array[Material] = []
 var _visible_skeleton: Skeleton3D
 var _loaded := false
 var _last_clip := ""
@@ -578,6 +580,8 @@ func set_presentation_context(context: String) -> void:
 	if _material_controller and _material_controller.has_method("set_presentation_context"):
 		_material_controller.set_presentation_context(_presentation_context)
 	_refresh_elemental_materials()
+	if _proxy_model != null and is_instance_valid(_proxy_model) and not _fighter_id.is_empty():
+		_Appearance.apply_to_root(_proxy_model, _fighter_id)
 	_PresentationCache.register_live(self, _presentation_context, _fighter_id, _configure_generation)
 
 
@@ -1108,6 +1112,8 @@ func _setup_procedural_runtime(fighter_data: Dictionary) -> void:
 	_material_controller.bind_model(_proxy_model, _fighter_id)
 	_apply_toon_materials(_proxy_model, fighter_data)
 	_refresh_elemental_materials()
+	if _proxy_model != null and is_instance_valid(_proxy_model):
+		_Appearance.apply_to_root(_proxy_model, _fighter_id)
 	if fighter_data.has("color"):
 		_material_controller.set_team_color(Color(fighter_data.get("color")))
 
@@ -1259,14 +1265,23 @@ func _fit_select_figure() -> void:
 		foot = sk.find_bone("Foot_R")
 	if head < 0 or foot < 0:
 		return
-	var head_y := sk.get_bone_global_pose(head).origin.y + 0.38
-	var foot_y := sk.get_bone_global_pose(foot).origin.y - 0.18
+	sk.force_update_all_bone_transforms()
+	var head_y := sk.get_bone_global_pose(head).origin.y + 0.22
+	var foot_y := sk.get_bone_global_pose(foot).origin.y - 0.12
+	var figure := _proxy_model if _proxy_model != null and is_instance_valid(_proxy_model) else _loaded_model
+	if figure is Node3D:
+		var bounds := _GeometryFit.compute_visible_aabb(figure as Node3D)
+		if bounds.size.y > 0.4:
+			head_y = maxf(head_y, bounds.position.y + bounds.size.y)
+			foot_y = minf(foot_y, bounds.position.y)
 	if head_y <= foot_y + 0.4:
 		return
+	var span := head_y - foot_y
+	var pad := span * 0.22 + 0.08
 	var mid := (head_y + foot_y) * 0.5
-	# Camera3D.size is half the vertical view.
-	_camera.size = maxf((head_y - foot_y) * 0.62, 1.35)
-	_camera.position = Vector3(0.06, mid, 5.6)
+	# Camera3D.size is half the vertical view. Padding keeps head and feet inside the frame.
+	_camera.size = maxf((span + pad * 2.0) * 0.5, 1.2)
+	_camera.position = Vector3(0.0, mid, 5.6)
 	var look := Vector3(0.0, mid, 0.0)
 	if _camera.is_inside_tree():
 		_camera.look_at(look, Vector3.UP)
@@ -1378,15 +1393,28 @@ func _build_viewport() -> void:
 	add_child(proxy_label)
 
 
+static var _pending_viewport_bank: Node
+
+
 func _viewport_bank() -> Node:
 	if not is_inside_tree():
 		return self
 	var root := get_tree().root
 	var bank := root.get_node_or_null("FighterViewportBank")
-	if bank == null:
-		bank = Node.new()
-		bank.name = "FighterViewportBank"
-		# Root is often busy during nested _ready; defer attachment.
+	if bank != null:
+		_pending_viewport_bank = null
+		return bank
+	if _pending_viewport_bank != null and is_instance_valid(_pending_viewport_bank):
+		return _pending_viewport_bank
+	bank = Node.new()
+	bank.name = "FighterViewportBank"
+	_pending_viewport_bank = bank
+	# Root is often busy during nested _ready. Share one pending bank so
+	# parallel portrait bakes do not each create an orphan viewport.
+	if root.is_node_ready():
+		root.add_child(bank)
+		_pending_viewport_bank = null
+	else:
 		root.add_child.call_deferred(bank)
 	return bank
 
@@ -1450,8 +1478,11 @@ func _clear_model() -> void:
 		for child in _model_root.get_children():
 			if is_instance_valid(child):
 				child.free()
-	# All retired mesh instances are gone before local material refs are released.
-	retiring_materials.clear()
+	# Hold the retiring materials past this frame so the renderer can drop the
+	# mesh RIDs before the ShaderMaterial is freed (Godot #85817).
+	_retired_materials.append_array(retiring_materials)
+	while _retired_materials.size() > 64:
+		_retired_materials.pop_front()
 
 
 func _set_loaded(value: bool) -> void:
@@ -1471,14 +1502,8 @@ func _set_loaded(value: bool) -> void:
 
 
 func _developer_labels_enabled() -> bool:
-	var gs = get_node_or_null("/root/GameState")
-	if gs != null and "debug_combat_hud" in gs and bool(gs.debug_combat_hud):
-		return true
-	if gs != null and str(gs.mode) == "training":
-		var rules = load("res://scripts/combat/competitive_rules.gd")
-		if rules and rules.has_method("show_debug_hud"):
-			return bool(rules.show_debug_hud(gs))
-	return false
+	## On-model PROXY / tier text stays off in versus, story, and training.
+	return _Appearance.developer_labels_enabled()
 
 
 ## Wave017 visibility invariant helper — SCENE_TREE only (not FINAL_SCREEN).

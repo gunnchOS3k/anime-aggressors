@@ -28,6 +28,51 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 
+static func raster_fallback(fighter_id: String, primary: Color, accent: Color) -> Image:
+	var image := Image.create(96, 120, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	var cx := 48
+	var head_y := 30
+	var body := Color(primary.r, primary.g, primary.b, 1.0)
+	var mark := Color(accent.r, accent.g, accent.b, 1.0)
+	_fill_disc(image, cx, head_y, 12, body)
+	_fill_rect(image, cx - 14, 44, 28, 36, body)
+	_fill_rect(image, cx - 16, 80, 10, 30, body)
+	_fill_rect(image, cx + 6, 80, 10, 30, body)
+	_fill_rect(image, cx - 10, 50, 20, 6, mark)
+	if fighter_id == "rosamere":
+		_fill_disc(image, cx - 14, 16, 6, mark)
+		_fill_disc(image, cx + 14, 18, 5, mark)
+	elif fighter_id == "yin":
+		_fill_rect(image, cx - 18, 58, 36, 3, mark)
+	elif fighter_id == "yang":
+		_fill_rect(image, cx - 18, 70, 36, 3, mark)
+	return image
+
+
+static func _fill_rect(image: Image, x0: int, y0: int, w: int, h: int, color: Color) -> void:
+	for y in range(y0, mini(y0 + h, image.get_height())):
+		if y < 0:
+			continue
+		for x in range(x0, mini(x0 + w, image.get_width())):
+			if x >= 0:
+				image.set_pixel(x, y, color)
+
+
+static func _fill_disc(image: Image, cx: int, cy: int, radius: int, color: Color) -> void:
+	var r2 := radius * radius
+	for y in range(cy - radius, cy + radius + 1):
+		if y < 0 or y >= image.get_height():
+			continue
+		for x in range(cx - radius, cx + radius + 1):
+			if x < 0 or x >= image.get_width():
+				continue
+			var dx := x - cx
+			var dy := y - cy
+			if dx * dx + dy * dy <= r2:
+				image.set_pixel(x, y, color)
+
+
 func _draw() -> void:
 	var w := size.x
 	var h := size.y
@@ -51,6 +96,12 @@ func _draw() -> void:
 			_draw_orion(cx, ground - lift)
 		"vesper-nyx":
 			_draw_vesper(cx, ground - lift)
+		"yin":
+			_draw_yin(cx, ground - lift)
+		"yang":
+			_draw_yang(cx, ground - lift)
+		"rosamere":
+			_draw_rosamere(cx, ground - lift)
 		_:
 			_draw_athlete(cx, ground - lift)
 	if focused:
@@ -139,6 +190,32 @@ func _draw_orion(cx: float, g: float) -> void:
 	draw_rect(Rect2(cx + 5, g - 54, 10, 54), primary)
 	draw_arc(Vector2(cx, g - 86), 34, 0.2, TAU - 0.2, 28, accent, 2.5)
 	draw_circle(Vector2(cx + 30, g - 86), 4, accent)
+
+
+func _draw_yin(cx: float, g: float) -> void:
+	draw_circle(Vector2(cx, g - 120), 13, primary)
+	draw_rect(Rect2(cx - 14, g - 104, 28, 46), primary)
+	draw_arc(Vector2(cx, g - 78), 26, PI, TAU, 18, accent, 3.0)
+	draw_rect(Rect2(cx - 16, g - 56, 10, 56), primary)
+	draw_rect(Rect2(cx + 6, g - 56, 10, 56), primary)
+
+
+func _draw_yang(cx: float, g: float) -> void:
+	draw_circle(Vector2(cx, g - 122), 13, primary)
+	draw_rect(Rect2(cx - 14, g - 106, 28, 48), primary)
+	draw_arc(Vector2(cx, g - 78), 26, 0.0, PI, 18, accent, 3.0)
+	draw_rect(Rect2(cx - 16, g - 56, 10, 56), primary)
+	draw_rect(Rect2(cx + 6, g - 56, 10, 56), primary)
+
+
+func _draw_rosamere(cx: float, g: float) -> void:
+	draw_circle(Vector2(cx - 10, g - 132), 8, accent)
+	draw_circle(Vector2(cx + 12, g - 128), 7, accent)
+	draw_circle(Vector2(cx, g - 116), 13, primary)
+	draw_rect(Rect2(cx - 12, g - 100, 24, 44), primary)
+	draw_rect(Rect2(cx - 16, g - 54, 10, 54), primary)
+	draw_rect(Rect2(cx + 6, g - 54, 10, 54), primary)
+	draw_circle(Vector2(cx, g - 112), 3, accent)
 
 
 func _draw_vesper(cx: float, g: float) -> void:

@@ -32,11 +32,17 @@ func bind_fighter(fighter_id: String) -> void:
 func _build() -> void:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	panel.position = Vector2(24, 120)
-	panel.custom_minimum_size = Vector2(420, 360)
+	panel.position = Vector2(8, 188)
+	panel.custom_minimum_size = Vector2(280, 148)
+	panel.clip_contents = true
 	add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(268, 136)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
 	var box := VBoxContainer.new()
-	panel.add_child(box)
+	box.custom_minimum_size = Vector2(252, 0)
+	scroll.add_child(box)
 	var title := Label.new()
 	title.text = "TRAINING MOVE BROWSER (debug)"
 	box.add_child(title)

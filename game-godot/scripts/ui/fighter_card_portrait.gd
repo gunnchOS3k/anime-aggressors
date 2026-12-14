@@ -6,8 +6,13 @@ const MODEL_SCRIPT = preload("res://scripts/fighters/fighter_model_3d.gd")
 const _AssetResolver = preload("res://scripts/visual/fighter_asset_resolver.gd")
 const _PresentationContext = preload("res://scripts/visual/presentation_context.gd")
 const _PresentationCache = preload("res://scripts/visual/fighter_presentation_cache.gd")
+const _Silhouette = preload("res://scripts/ui/fighter_silhouette_card.gd")
+const _Appearance = preload("res://scripts/visual/appearance_collection.gd")
 
 static var _baking: Dictionary = {} # cache_key -> generation
+static var _bake_queue: Array = []
+static var _bakes_active := 0
+const _BAKE_SLOTS := 2
 
 var fighter_id: String = ""
 var _portrait_context: String = _PresentationContext.CTX_SELECT_CARD
@@ -33,11 +38,13 @@ func configure_for_context(id: String, _primary_color: Color, accent_color: Colo
 	if contract != null and contract.has_method("identity_colors"):
 		identity = contract.identity_colors(id)
 	_accent = identity.get("tile_accent", accent_color)
+	var primary: Color = identity.get("tile_primary", _primary_color)
 	_bake_generation += 1
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_apply_cached_or_bake()
+	texture = ImageTexture.create_from_image(_Silhouette.raster_fallback(fighter_id, primary, _accent))
+	_enqueue_bake()
 
 
 func set_focused(value: bool) -> void:
@@ -46,25 +53,46 @@ func set_focused(value: bool) -> void:
 	queue_redraw()
 
 
-func _apply_cached_or_bake() -> void:
-	var key := _PresentationContext.cache_key(fighter_id, _portrait_context, _body_variant)
+func _enqueue_bake() -> void:
+	var key := _cache_key()
 	var cached: Texture2D = _PresentationCache.get_texture(key)
 	if cached != null:
 		texture = cached
 		return
-	call_deferred("_bake_portrait")
+	if DisplayServer.get_name() == "headless":
+		return
+	if self not in _bake_queue:
+		_bake_queue.append(self)
+	_drain_bake_queue()
+
+
+static func _drain_bake_queue() -> void:
+	while _bakes_active < _BAKE_SLOTS and not _bake_queue.is_empty():
+		var card: Variant = _bake_queue.pop_front()
+		if not is_instance_valid(card):
+			continue
+		_bakes_active += 1
+		card._bake_portrait()
+
+
+func _finish_bake_slot() -> void:
+	_bakes_active = maxi(0, _bakes_active - 1)
+	_drain_bake_queue()
 
 
 func _bake_portrait() -> void:
 	if fighter_id.is_empty():
+		_finish_bake_slot()
 		return
-	var key := _PresentationContext.cache_key(fighter_id, _portrait_context, _body_variant)
+	var key := _cache_key()
 	var gen := _bake_generation
 	var cached: Texture2D = _PresentationCache.get_texture(key)
 	if cached != null:
 		texture = cached
+		_finish_bake_slot()
 		return
 	if bool(_baking.get(key, false)):
+		_finish_bake_slot()
 		return
 	_baking[key] = true
 	var presentation: Dictionary = _AssetResolver.resolve_presentation(
@@ -77,6 +105,7 @@ func _bake_portrait() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null:
 		_baking[key] = false
+		_finish_bake_slot()
 		return
 	tree.root.add_child(host)
 	var model: Node2D = MODEL_SCRIPT.new()
@@ -95,24 +124,57 @@ func _bake_portrait() -> void:
 		model.set_select_mode(_portrait_context == _PresentationContext.CTX_SELECT_CARD or _portrait_context == _PresentationContext.CTX_SELECT_PREVIEW)
 	if model.has_method("configure"):
 		model.configure(data)
-	await tree.process_frame
-	await tree.process_frame
+	if DisplayServer.get_name() == "headless":
+		host.queue_free()
+		_baking[key] = false
+		_finish_bake_slot()
+		return
+	var img: Image = null
+	for _i in 18:
+		await tree.process_frame
+		if gen != _bake_generation or not is_instance_valid(model):
+			break
+		if model.has_method("capture_portrait_image"):
+			img = model.capture_portrait_image()
+		if _opaque_enough(img):
+			break
+	await RenderingServer.frame_post_draw
 	if gen != _bake_generation:
 		host.queue_free()
 		_baking[key] = false
+		_finish_bake_slot()
 		return
-	var img: Image = null
-	if model.has_method("capture_portrait_image"):
-		img = model.capture_portrait_image()
-	if img != null and img.get_width() > 0:
+	if _opaque_enough(img):
 		var tex := ImageTexture.create_from_image(img)
 		_PresentationCache.put_texture(key, tex, gen)
 		if is_instance_valid(self) and gen == _bake_generation:
 			texture = tex
-	else:
-		_AssetResolver.CANONICAL_MODEL_LOAD_FAILURES += 1
 	host.queue_free()
 	_baking[key] = false
+	_finish_bake_slot()
+
+
+func _cache_key() -> String:
+	var key := _PresentationContext.cache_key(fighter_id, _portrait_context, _body_variant)
+	var look: Dictionary = _Appearance.preference(fighter_id)
+	return "%s::%s::%.2f" % [key, str(look.get("collection", "")), float(look.get("undertone", 0.0))]
+
+
+func _opaque_enough(img: Image) -> bool:
+	if img == null or img.get_width() < 8 or img.get_height() < 8:
+		return false
+	var hits := 0
+	var y := 0
+	while y < img.get_height():
+		var x := 0
+		while x < img.get_width():
+			if img.get_pixel(x, y).a > 0.2:
+				hits += 1
+				if hits >= 12:
+					return true
+			x += 6
+		y += 6
+	return false
 
 
 func _draw() -> void:

@@ -123,3 +123,34 @@ The ingest above did not change runtime. A later playbook pass on this same draf
 - `implementation_complete` in `STORY_CAMPAIGN_MANIFEST.json` stays false.
 - `HUMAN_ART_APPROVAL=false`. `MERGE_AUTHORIZED=false`.
 - Draft PR #118 is not merged. The staging Worker and Pages drafts were not touched. The pack does not ask for a deploy.
+
+## Owner direction — 2026-12-14 appearance collections
+
+This section records the owner's visual direction from 14 December 2026. It does not approve art.
+
+`HUMAN_ART_APPROVED=false`
+`RC2_READY=false`
+`V1_0_0_RELEASE_AUTHORIZED=false`
+
+### Positive direction
+
+- Keep the nine fighters as they are on the default look. Do not duplicate them into a second roster.
+- Rosamere stays one identity, with male and female as distinct presentations of that identity.
+- Keep the owner-liked hair, eyes, decal, armor, suit, and pink palette on the Familiar Rose / First Bloom / Everlasting Origin models.
+- The default skin is elemental pink, in the chibi roster's material language, not the human skin ramp painted in the atelier (`9C4950` through `FFDAB1`).
+- Familiar Rose, First Bloom, and Everlasting Origin stay available in both look directions. They are the same three manifestations, not new fighters.
+- An optional experimental look, Living Legends, may keep Rosamere's current human-inspired skin and may offer a human-inspired skin on each other fighter separately.
+- That optional skin uses a continuous undertone (cool through neutral to warm) and only on skin. Hair, eyes, decal, armor, and suit stay compatible with the original materials.
+- The choice persists, and Reset to Original returns the default. It does not change stats, hitboxes, animations, unlocks, or morality, and it is not sold.
+
+### Pending refinement
+
+- Living Legends is provisional. The owner has not accepted it.
+- The Rosamere atlas is one shared texture. The runtime separates skin by the atelier's ramp bands. That is not a new sculpt, a new texture, or a claim that the chibi proportion pass is finished.
+- `HUMAN_ART_APPROVED` stays false until the owner says the pictures are the ones they want.
+
+### Digital verification
+
+- Headless check: `game-godot/tests/v1_closure/AppearanceCollectionContract.gd`.
+- A passing script is not a human play, not art approval, and not RC2 or V1.
+- Codex GLBs, the Dawn Brocade texture, the 32 cues, and the 10 shape keys stay the authored files.

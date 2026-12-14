@@ -3,16 +3,21 @@ extends SceneTree
 ##   --shots=<absolute dir>   output directory
 ##   --set=locked             Main Menu and Fighter Select on the current profile
 ##   --set=earned             Fighter Select, Yin vs Yang, Rosamere vs Ember Vale,
-##                            Rosamere Training; run on a profile that already
-##                            earned all ten (EarnedRosterShippingJourney leaves one)
+##                            Rosamere Training. Loads the signed journey save
+##                            user://earned_roster_shipping_journey.json unless
+##                            --campaign-save= names another file. The shot is
+##                            refused unless selectable roster size is 10.
 ##   --campaign-save=<user:// path>  signed campaign save to load first, e.g.
 ##                            user://earned_roster_shipping_journey.json
 ## Captures are review material only; they do not approve artwork.
+
+const EARNED_SAVE := "user://earned_roster_shipping_journey.json"
 
 var shots_dir := ""
 var shot_set := "locked"
 var campaign_save := ""
 var written: Array = []
+var roster_ids: Array = []
 var router
 var state
 
@@ -89,13 +94,25 @@ func _run() -> void:
 		push_error("Need --shots and an aa-native- isolated profile")
 		quit(2)
 		return
+	if shot_set == "earned" and campaign_save.is_empty():
+		campaign_save = EARNED_SAVE
 	DirAccess.make_dir_recursive_absolute(shots_dir)
 	router = root.get_node("SceneRouter")
 	state = root.get_node("GameState")
 	if not campaign_save.is_empty():
+		if not FileAccess.file_exists(campaign_save):
+			push_error("earned_save_missing:" + campaign_save)
+			quit(2)
+			return
 		var campaign = root.get_node("CampaignRuntime")
 		campaign.save_path = campaign_save
 		campaign.load_progress()
+	roster_ids = state.selectable_roster_ids(false)
+	print("OWNER_REVIEW_ROSTER count=", roster_ids.size(), " ids=", roster_ids)
+	if shot_set == "earned" and roster_ids.size() != 10:
+		push_error("earned_roster_not_ten:%d" % roster_ids.size())
+		quit(2)
+		return
 	if shot_set == "locked":
 		router.go("main_menu")
 		if await wait_scene("MainMenuScene.tscn"):
@@ -108,8 +125,25 @@ func _run() -> void:
 	else:
 		router.go("fighter_select")
 		if await wait_scene("FighterSelectScene.tscn"):
-			await settle(60)
+			if current_scene.has_method("reload_selectable_roster"):
+				current_scene.reload_selectable_roster()
+			var shown: Array = current_scene.get("_roster")
+			if shown.size() != 10:
+				push_error("earned_select_showing:%d" % shown.size())
+				quit(2)
+				return
+			await settle(200)
 			await shot("03_fighter_select_earned_ten")
+			if current_scene.has_method("reload_selectable_roster"):
+				var rose_at: int = roster_ids.find("rosamere")
+				if rose_at >= 0:
+					current_scene.set("_cursor", rose_at)
+					if current_scene.has_method("_update_preview"):
+						current_scene._update_preview(rose_at, false)
+					if current_scene.has_method("_refresh"):
+						current_scene._refresh()
+					await settle(40)
+					await shot("03b_rosamere_original_spectrum_preview")
 		await _battle("yin", "yang", "04_yin_vs_yang")
 		await _battle("rosamere", "ember-vale", "05_rosamere_vs_ember")
 		state.mode = "training"

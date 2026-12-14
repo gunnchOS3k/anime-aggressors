@@ -15,7 +15,7 @@ var _preview_tex: TextureRect
 const STAGE_TILE_SCENE := preload("res://scenes/ui/StageTile.tscn")
 
 func _ready() -> void:
-	_stages = GameState.production_stage_ids()
+	_stages = GameState.shipping_stage_ids()
 	super._ready()
 	Vxp2BrandScript.apply_surface_chrome(self)
 	if title_label:

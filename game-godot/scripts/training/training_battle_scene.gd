@@ -420,9 +420,38 @@ func _reset_practice() -> void:
 	_log("Practice reset. Existing respawn immunity lasts 1.2s; wait before attacking.")
 
 
+func _layout_training_panels() -> void:
+	var vp := get_viewport_rect().size
+	if vp.y < 32.0:
+		vp = Vector2(1280, 720)
+	if _debug_hud != null and is_instance_valid(_debug_hud) and _debug_hud.has_node("Panel"):
+		var debug_panel := _debug_hud.get_node("Panel") as Control
+		debug_panel.clip_contents = true
+		debug_panel.position = Vector2(8, 8)
+		debug_panel.size = Vector2(292, minf(168.0, vp.y * 0.26))
+	if _move_browser != null and is_instance_valid(_move_browser) and _move_browser.get_child_count() > 0:
+		var browser_panel := _move_browser.get_child(0) as Control
+		if browser_panel != null:
+			browser_panel.clip_contents = true
+			browser_panel.position = Vector2(8, 184)
+			browser_panel.custom_minimum_size = Vector2(292, 132)
+			browser_panel.size = Vector2(292, 132)
+	if _move_list_btn != null and is_instance_valid(_move_list_btn):
+		_move_list_btn.position = Vector2(308.0, 8.0)
+	if _practice_panel != null and is_instance_valid(_practice_panel):
+		var x := vp.x - 360.0
+		var y := 16.0
+		if x < 324.0:
+			x = 8.0
+			y = 372.0
+		_practice_panel.clip_contents = true
+		_practice_panel.position = Vector2(x, y)
+		_practice_panel.size = Vector2(336, minf(220.0, vp.y - y - 64.0))
+
+
 func _refresh_practice_hud() -> void:
 	if _practice_label == null or not is_instance_valid(fighter1) or not is_instance_valid(fighter2): return
-	_practice_panel.position = Vector2(maxf(24, get_viewport_rect().size.x - 354), 24)
+	_layout_training_panels()
 	var lines := PackedStringArray()
 	lines.append("%s · stepped frames %d · queued taps %d" % ["PAUSED" if _paused or _freeze else "LIVE", _frame_clock.frames if _frame_clock != null else 0, _buffered_inputs.size()])
 	for actor in [fighter1, fighter2]:
