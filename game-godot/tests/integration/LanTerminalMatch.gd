@@ -71,7 +71,10 @@ func host_run() -> void:
 	check(route_is("ResultsScene.tscn") and gs.last_winner_slot==expected_first_winner(),"host_actual_results_match_winner")
 	if not route_is("ResultsScene.tscn"):return
 	check(gs.career_matches==career_before+1,"host_awards_real_result_once")
-	current_scene.rematch_btn.grab_focus();await accept_focused()
+	current_scene.rematch_btn.grab_focus()
+	await process_frame
+	print("LAN_REMATCH phase=", lan.latest.get("phase", ""), " closed=", lan.latest.get("closed", false), " focus=", root.gui_get_focus_owner())
+	await accept_focused()
 	check(lan.local_rematch_ready or lan.epoch>starting_epoch,"host_actual_UI_requests_rematch")
 	for i in range(480):
 		await physics_frame
@@ -97,7 +100,7 @@ func host_run() -> void:
 	if battle._pause_panel == null or not battle._paused:return
 	for button in battle._pause_panel.find_children("*","Button",true,false):
 		if button.text.contains("Return"):
-			button.grab_focus();await accept_focused();break
+			button.grab_focus();await process_frame;await accept_focused();break
 	await frames(5)
 	check(route_is("MainMenuScene.tscn") and lan.role.is_empty(),"actual_menu_return_retires_LAN_session")
 	check(preload("res://scripts/audio/procedural_audio_bank.gd").active_players().all(func(player):return int(player.get_meta("audio_scene_owner",0))!=rematch_instance),"actual_menu_return_retires_match_owned_audio_players")
@@ -133,7 +136,9 @@ func guest_run() -> void:
 	check(root.get_node("GameState").last_winner_slot==expected_first_winner() and int(root.get_node("GameState").career_matches)==career_before,"guest_result_display_does_not_award_progress")
 	var old_epoch:int=lan.epoch
 	await frames(30)
-	current_scene.rematch_btn.grab_focus();await accept_focused()
+	current_scene.rematch_btn.grab_focus()
+	await process_frame
+	await accept_focused()
 	check(lan.local_rematch_ready or lan.epoch>old_epoch,"guest_actual_UI_requests_rematch")
 	for i in range(480):
 		await physics_frame
