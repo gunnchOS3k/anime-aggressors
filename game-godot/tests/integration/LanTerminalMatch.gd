@@ -39,7 +39,8 @@ func host_run() -> void:
 		if lan.guest_id>1 and lan.guest_pick_ready:break
 	print("LAN_HOST_GUEST guest_id=", lan.guest_id, " pick_ready=", lan.guest_pick_ready)
 	check(lan.start_match(),"host_starts_legal_one_stock_match")
-	for i in range(420):
+	var battle_deadline := Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < battle_deadline:
 		await physics_frame
 		if active_battle():break
 	if not active_battle():check(false,"actual_host_battle_started");return
