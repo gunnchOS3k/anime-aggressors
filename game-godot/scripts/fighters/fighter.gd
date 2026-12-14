@@ -290,6 +290,12 @@ func apply_form(form_id: String) -> void:
 	if model_3d != null and model_3d.has_method("play_clip"):
 		model_3d.play_clip(idle_clip)
 	if fighter_id == "rosamere" and previous != form_id:
+		if not previous.is_empty():
+			_RosamereFormPresentation.emit_petals(self, form_id)
+			var rose_sfx = preload("res://scripts/audio/v1_candidate_sfx.gd")
+			rose_sfx.play_event("rosamere", "rosamere.form." + previous.to_lower() + ".out", self)
+			rose_sfx.play_event("rosamere", "rosamere.form." + form_id.to_lower() + ".in", self)
+			set_meta("rosamere_form_audio_frame", Engine.get_process_frames())
 		var presentation: Dictionary = entry.get("presentation", {})
 		set_meta("rosamere_presentation", presentation)
 		set_meta("rosamere_last_transition", {

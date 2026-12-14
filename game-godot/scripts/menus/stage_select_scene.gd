@@ -74,8 +74,15 @@ func _refresh() -> void:
 	if preview:
 		# Player-facing destination copy only — never PROCEDURAL_FINAL / artStatus.
 		preview.text = Vxp2BrandScript.player_destination_copy(data)
+		preview.add_theme_font_size_override("font_size", 22)
+		preview.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0))
+		preview.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 1))
+		preview.add_theme_constant_override("outline_size", 4)
 	if rules:
 		rules.text = "Stocks %d · CPU Lv%d" % [GameState.stocks, GameState.cpu_level]
+		rules.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98))
+		rules.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 1))
+		rules.add_theme_constant_override("outline_size", 3)
 	_load_stage_preview(data)
 
 func _load_stage_preview(data: Dictionary) -> void:

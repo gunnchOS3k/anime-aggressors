@@ -77,10 +77,12 @@ func run() -> void:
 	if versus_labels.size() >= 1:
 		var vtxt := str(versus_labels[0].text)
 		check(vtxt.find("FIRST_BLOOM") >= 0 or vtxt.find("First Bloom") >= 0 or vtxt.find("bloom") >= 0, "versus_form_text")
-		check(vtxt.find("HUMAN_ART") >= 0, "versus_art_honesty")
-		check(vtxt.find("HitResolver") >= 0, "versus_hr_honesty")
+		check(not versus_labels[0].visible, "no_developer_card_in_versus")
+		check(not vtxt.contains("HUMAN_ART") and not vtxt.contains("HitResolver"), "no_internal_copy")
 	var versus_mount: Dictionary = battle._mount_rosamere_presentation_hud()
 	check(bool(versus_mount.get("ok", false)), "versus_remount_ok")
+	check(not bool(versus_mount.get("HUMAN_ART_APPROVED", true)), "versus_art_honesty")
+	check(bool(versus_mount.get("HitResolver_untouched", false)), "versus_hr_honesty")
 	check(bool(versus_mount.get("Codex_combat_data_untouched", false)), "versus_codex_untouched")
 
 	## Non-Rosamere matchup must not claim a card.

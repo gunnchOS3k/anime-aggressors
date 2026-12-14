@@ -4,7 +4,7 @@ extends CanvasLayer
 
 func _ready() -> void:
 	layer = 128
-	if not OS.is_debug_build():
+	if not OS.is_debug_build() or not OS.get_cmdline_user_args().has("--build-watermark"):
 		return
 	var identity := get_node_or_null("/root/BuildIdentity")
 	var label := Label.new()
@@ -18,7 +18,9 @@ func _ready() -> void:
 	if identity != null and identity.has_method("watermark_text"):
 		label.text = str(identity.watermark_text())
 	else:
-		label.text = "AA UNKNOWN"
+		label.text = "AA · Local development"
+	if label.text.contains("UNKNOWN"):
+		label.text = "AA · Unstamped build"
 	label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	label.offset_left = -220
 	label.offset_top = 8

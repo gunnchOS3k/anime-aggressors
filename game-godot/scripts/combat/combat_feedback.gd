@@ -126,6 +126,9 @@ func apply_hit(attacker: Node, defender: Node, move: Dictionary, info: Dictionar
 	var fid := str(attacker.fighter_id) if attacker != null and "fighter_id" in attacker else fighter_id
 	var played := _V1Sfx.play_event(fid, _V1Sfx.impact_event(move), self)
 	result["played_audio"] = played
+	var launch_now: Vector2 = result.get("launch", Vector2.ZERO)
+	if typeof(launch_now) == TYPE_VECTOR2 and launch_now.length() > 280.0 and defender != null and "fighter_id" in defender and int(defender.stocks) > 0:
+		result["launch_audio"] = _V1Sfx.play_event(str(defender.fighter_id), "launch", defender)
 	if not bool(played.get("ok", false)):
 		_play_procedural_sfx(result.sfx_event, tier, attacker, str(move.get("move_id", "")))
 	result = _apply_launch_presentation(attacker, defender, move, result)

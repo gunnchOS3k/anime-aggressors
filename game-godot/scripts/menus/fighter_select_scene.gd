@@ -107,11 +107,13 @@ func _ensure_body_variant_controls() -> void:
 	_variant_male_btn.name = "BodyVariantMale"
 	_variant_male_btn.text = "Male"
 	_variant_male_btn.toggle_mode = true
+	_variant_male_btn.custom_minimum_size = Vector2(72, 36)
 	_variant_male_btn.button_pressed = _pending_body_variant == "male"
 	_variant_male_btn.pressed.connect(func() -> void: _set_pending_body_variant("male"))
 	_variant_female_btn = Button.new()
 	_variant_female_btn.name = "BodyVariantFemale"
 	_variant_female_btn.text = "Female"
+	_variant_female_btn.custom_minimum_size = Vector2(84, 36)
 	_variant_female_btn.toggle_mode = true
 	_variant_female_btn.button_pressed = _pending_body_variant == "female"
 	_variant_female_btn.pressed.connect(func() -> void: _set_pending_body_variant("female"))
@@ -130,13 +132,31 @@ func _ensure_body_variant_controls() -> void:
 	row.add_child(_gray_btn)
 	_variant_hint = Label.new()
 	_variant_hint.name = "BodyVariantHint"
-	_variant_hint.text = "Male / Female share kit & animation"
+	_variant_hint.text = "Same kit and animation"
 	_variant_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var col := VBoxContainer.new()
 	col.name = "BodyVariantControls"
+	col.z_index = 4
+	col.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	col.offset_left = 8.0
+	col.offset_top = 6.0
+	col.offset_right = -8.0
+	col.offset_bottom = 78.0
 	col.add_child(row)
 	col.add_child(_variant_hint)
 	parent.add_child(col)
+	_sync_gray_route_visibility()
+
+
+func _sync_gray_route_visibility() -> void:
+	if _gray_btn == null or _roster.is_empty():
+		return
+	var earned: bool = _roster[_cursor] in CampaignRuntime.progress.get("gray_routes", [])
+	_gray_btn.visible = earned
+	_gray_btn.disabled = not earned
+	if not earned:
+		_pending_story_skin = "BASE"
+	_gray_btn.button_pressed = _pending_story_skin == "PRISMATIC_GRAY"
 
 
 func _set_pending_body_variant(variant: String) -> void:
@@ -203,8 +223,9 @@ func _layout_action_bar_safe() -> void:
 	var bottom_inset := 24.0
 	if safe.size.y > 0.0 and vp.y > 0.0:
 		bottom_inset = maxf(24.0, vp.y - float(safe.position.y + safe.size.y) + 16.0)
-	action_bar.offset_bottom = -bottom_inset
-	action_bar.offset_top = -bottom_inset - 72.0
+	var bar_bottom := -maxf(52.0, bottom_inset)
+	action_bar.offset_bottom = bar_bottom
+	action_bar.offset_top = bar_bottom - 80.0
 	if start_match_btn:
 		start_match_btn.add_theme_font_size_override("font_size", 22)
 	# Shrink preview on short landscape viewports so CTA never clips.
@@ -213,6 +234,7 @@ func _layout_action_bar_safe() -> void:
 		host.custom_minimum_size = Vector2(200, 220)
 	elif host:
 		host.custom_minimum_size = Vector2(240, 280)
+	_place_preview_model()
 
 
 func _skin_preview_frame() -> void:
@@ -248,16 +270,19 @@ func _ensure_flourish_controls() -> void:
 		return
 	if _flourish_btn != null:
 		return
+	var host := get_node_or_null("%PreviewHost") as Control
 	_flourish_btn = Button.new()
 	_flourish_btn.text = "Showcase"
-	_flourish_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_flourish_btn.position = Vector2(-320, 480)
+	_flourish_btn.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_flourish_btn.offset_left = 8.0
+	_flourish_btn.offset_right = -8.0
+	_flourish_btn.offset_top = -40.0
+	_flourish_btn.offset_bottom = -6.0
 	_flourish_btn.pressed.connect(func(): _try_showcase_flourish("touch"))
-	add_child(_flourish_btn)
-	_motion_label = Label.new()
-	_motion_label.text = "Motion: %s" % ("ON" if GameState.motion_gestures_enabled else "OFF")
-	_motion_label.position = Vector2(-320, 520)
-	add_child(_motion_label)
+	if host != null:
+		host.add_child(_flourish_btn)
+	else:
+		add_child(_flourish_btn)
 
 
 func _try_showcase_flourish(source: String) -> void:
@@ -306,14 +331,15 @@ func _ensure_select_move_list_button() -> void:
 	if _move_list_btn != null:
 		return
 	_move_list_btn = Button.new()
+	_move_list_btn.name = "CommandGuide"
 	_move_list_btn.text = "Command Guide"
-	_move_list_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_move_list_btn.offset_left = 24.0
-	_move_list_btn.offset_top = -160.0
-	_move_list_btn.offset_right = 220.0
-	_move_list_btn.offset_bottom = -112.0
+	_move_list_btn.custom_minimum_size = Vector2(150, 52)
 	_move_list_btn.pressed.connect(_open_select_move_list)
-	add_child(_move_list_btn)
+	if action_bar != null:
+		action_bar.add_child(_move_list_btn)
+		action_bar.move_child(_move_list_btn, 0)
+	else:
+		add_child(_move_list_btn)
 
 
 func _open_select_move_list() -> void:
@@ -353,14 +379,29 @@ func _ensure_preview_host() -> void:
 		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(host)
 	else:
-		host.custom_minimum_size = Vector2(300, 380)
+		host.custom_minimum_size = Vector2(240, 280)
 		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host.clip_contents = true
 	_preview_model = host.get_node_or_null("SelectModel") as Node2D
 	if _preview_model == null or not is_instance_valid(_preview_model):
 		_preview_model = MODEL_SCRIPT.new()
 		_preview_model.name = "SelectModel"
-		_preview_model.position = Vector2(150, 240)
 		host.add_child(_preview_model)
+	_place_preview_model()
+
+
+func _place_preview_model() -> void:
+	var host := get_node_or_null("%PreviewHost") as Control
+	if host == null or _preview_model == null or not is_instance_valid(_preview_model):
+		return
+	host.clip_contents = true
+	var size := host.size
+	if size.y < 32.0:
+		size = host.custom_minimum_size
+	if size.y < 32.0:
+		size = Vector2(240, 280)
+	_preview_model.z_index = 0
+	_preview_model.position = Vector2(size.x * 0.5, size.y * 0.60)
 
 
 func _build_grid() -> void:
@@ -536,6 +577,7 @@ func _update_preview(index: int, lock_in: bool) -> void:
 		_flourish.set_fighter(id)
 	if _motion_label != null:
 		_motion_label.text = "Motion: %s" % ("ON" if GameState.motion_gestures_enabled else "OFF")
+	_place_preview_model()
 
 
 func _recreate_preview_model() -> void:
@@ -605,10 +647,7 @@ func assert_preview_visibility_invariant() -> Dictionary:
 
 
 func _refresh() -> void:
-	if _gray_btn != null and not _roster.is_empty():
-		_gray_btn.disabled = _roster[_cursor] not in CampaignRuntime.progress.get("gray_routes", [])
-		if _gray_btn.disabled: _pending_story_skin = "BASE"
-		_gray_btn.button_pressed = _pending_story_skin == "PRISMATIC_GRAY"
+	_sync_gray_route_visibility()
 	var p1: Dictionary = GameState.load_fighter(_roster[_p1_pick])
 	var p2: Dictionary = GameState.load_fighter(_roster[_p2_pick])
 	var focus_id: String = _roster[_cursor]
@@ -689,7 +728,7 @@ func _update_start_match_cta() -> void:
 		start_match_btn.disabled = not ready
 		start_match_btn.visible = true
 		start_match_btn.modulate = Color(1.15, 1.05, 0.75, 1.0) if ready else Color(0.7, 0.7, 0.75, 0.85)
-		start_match_btn.text = "CONTINUE TO STAGE" if ready else "CONTINUE TO STAGE (incomplete)"
+		start_match_btn.text = "CONTINUE TO STAGE" if ready else "CONTINUE TO STAGE — lock in both"
 	if lock_in_btn:
 		if not _locked_p1:
 			lock_in_btn.text = "Lock In P1"

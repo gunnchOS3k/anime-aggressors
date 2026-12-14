@@ -18,7 +18,10 @@ const CTX_TRAINING := "TRAINING"
 ## VXP-2.2 human feedback: battle bodies must fit platform spacing / ledge recovery.
 ## Select/preview stay larger for readability; battle is deliberately smaller.
 const BATTLE_DISPLAY_SCALE := Vector2(0.68, 0.68)
-const SELECT_PREVIEW_DISPLAY_SCALE := Vector2(1.35, 1.35)
+## Select preview shares its frame with the body controls, so the live sprite stays inside that frame.
+const SELECT_PREVIEW_DISPLAY_SCALE := Vector2(0.48, 0.48)
+## Versus and match-start portraits are full-screen figures. Camera fit keeps head and feet in frame.
+const VERSUS_DISPLAY_SCALE := Vector2(1.05, 1.05)
 const MOVE_PREVIEW_DISPLAY_SCALE := Vector2(1.05, 1.05)
 const VICTORY_DISPLAY_SCALE := Vector2(1.2, 1.2)
 const SELECT_CARD_VIEWPORT := Vector2i(192, 240)
@@ -80,11 +83,24 @@ static func display_contract(context: String) -> Dictionary:
 				"allow_model_root_scale": false,
 				"bake_only": true,
 			}
-		CTX_SELECT_PREVIEW, CTX_SHOWCASE, CTX_VERSUS, CTX_MATCH_START:
+		CTX_SELECT_PREVIEW, CTX_SHOWCASE:
 			return {
 				"context": ctx,
 				"display_scale": SELECT_PREVIEW_DISPLAY_SCALE,
-				"display_offset": Vector2(0, -28),
+				"display_offset": Vector2(0, 18),
+				"viewport_size": DEFAULT_VIEWPORT,
+				"camera_size": 2.05,
+				"allow_model_root_scale": false,
+				"bake_only": false,
+				"camera": "front_3q",
+				"identity_source": "elemental_material_language",
+				"auto_fit": true,
+			}
+		CTX_VERSUS, CTX_MATCH_START:
+			return {
+				"context": ctx,
+				"display_scale": VERSUS_DISPLAY_SCALE,
+				"display_offset": Vector2(0, 8),
 				"viewport_size": DEFAULT_VIEWPORT,
 				"camera_size": 2.05,
 				"allow_model_root_scale": false,

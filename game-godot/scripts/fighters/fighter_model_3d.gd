@@ -428,7 +428,20 @@ func _imported_cache_ready(res_path: String) -> bool:
 	return FileAccess.file_exists(text.substr(start, end - start))
 
 
+# Visual projection only. FormStateAuthority and the resolved fighter own eligibility.
+const ROSE_MANIFESTATIONS := ["FIRST_BLOOM", "EVERLASTING_ORIGIN"]
+var _rose_model_data: Dictionary = {}
+
+func _rose_asset(form: String) -> String:
+	return form if form in ROSE_MANIFESTATIONS else "BASE"
+
+
 func _try_load_collectible(fighter_data: Dictionary) -> Dictionary:
+	_rose_model_data.clear()
+	if _fighter_id == "rosamere":
+		_rose_model_data = fighter_data.duplicate(true)
+		fighter_data = fighter_data.duplicate()
+		fighter_data["collectible_review_form"] = _rose_asset(_form_id)
 	var model_path := "res://assets/characters/collectible_v1/%s/%s/%s.glb" % [_fighter_id, _body_variant, str(fighter_data.get("collectible_review_form", "BASE"))]
 	_controls_document_8d.clear()
 	var review_state:=get_node_or_null("/root/GameState")
@@ -745,7 +758,13 @@ func set_aura_tier(tier: int) -> void:
 
 
 func set_form_id(form_id: String, form_entry: Dictionary = {}) -> void:
+	var change_rose := _fighter_id == "rosamere" and _using_collectible and not _rose_model_data.is_empty() and _rose_asset(form_id) != _rose_asset(_form_id)
 	_form_id = form_id
+	if change_rose:
+		# Retire the previous animation, skeleton and expression controller together.
+		# The visual rebind never respawns the fighter or changes its hitboxes.
+		var snapshot := _rose_model_data.duplicate(true)
+		configure(snapshot, _body_variant)
 	if is_instance_valid(_expression_controller):_expression_controller.set_form(form_id)
 	_form_presentation_8c.set_form(form_id)
 	_form_presentation = form_entry.get("presentation", {})
@@ -935,6 +954,7 @@ func capture_viewport_image() -> Image:
 
 
 func _resolve_and_load_model(fighter_data: Dictionary) -> Dictionary:
+	_rose_model_data.clear()
 	var private_art = preload("res://scripts/visual/private_battle_art.gd")
 	if not private_art.requested_manifest().is_empty():
 		_controls_document_8d.clear()
@@ -1193,6 +1213,7 @@ func _frame_camera_for_figure() -> void:
 		_camera.position = Vector3(0, 1.05 * height + 0.12, 5.0)
 		_camera.look_at(Vector3(0, 1.05 * height + 0.08, 0), Vector3.UP)
 		_last_framing_report = {"owner_review": "BASELINE_CAMERA", "body_coverage": 0.7}
+		_fit_select_figure()
 		return
 	var bounds := AABB()
 	if _loaded_model != null and is_instance_valid(_loaded_model):
@@ -1222,6 +1243,35 @@ func _frame_camera_for_figure() -> void:
 		var lean := float(cam.get("lean_offset", 0.0))
 		var lean_delta := clampf(lean * 12.0, -_FacingContract.MAX_ROOT_YAW_DELTA, _FacingContract.MAX_ROOT_YAW_DELTA)
 		_apply_presentation_yaw(_FacingContract.bound_root_yaw(_FacingContract.mesh_yaw_for_facing(_logical_facing), lean_delta))
+	_fit_select_figure()
+
+
+func _fit_select_figure() -> void:
+	# Cards and the select preview must show head and feet. Battle framing stays on the stage camera.
+	if _camera == null or _visible_skeleton == null:
+		return
+	if _presentation_context in ["BATTLE", "BATTLE_P1", "BATTLE_P2_CPU", "TRAINING"]:
+		return
+	var sk: Skeleton3D = _visible_skeleton
+	var head := sk.find_bone("Head")
+	var foot := sk.find_bone("Foot_L")
+	if foot < 0:
+		foot = sk.find_bone("Foot_R")
+	if head < 0 or foot < 0:
+		return
+	var head_y := sk.get_bone_global_pose(head).origin.y + 0.38
+	var foot_y := sk.get_bone_global_pose(foot).origin.y - 0.18
+	if head_y <= foot_y + 0.4:
+		return
+	var mid := (head_y + foot_y) * 0.5
+	# Camera3D.size is half the vertical view.
+	_camera.size = maxf((head_y - foot_y) * 0.62, 1.35)
+	_camera.position = Vector3(0.06, mid, 5.6)
+	var look := Vector3(0.0, mid, 0.0)
+	if _camera.is_inside_tree():
+		_camera.look_at(look, Vector3.UP)
+	else:
+		_camera.look_at_from_position(_camera.position, look, Vector3.UP)
 
 
 func _build_viewport() -> void:

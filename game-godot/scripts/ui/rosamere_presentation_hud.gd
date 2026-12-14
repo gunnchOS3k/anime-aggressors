@@ -87,12 +87,15 @@ static func mount_on_hud(hud: Node, fighters: Array, mode: String = "") -> Dicti
 			hud.add_child(label)
 		label.set_meta(SLOT_META, slot)
 		label.text = build_card_text(fighter, mode)
-		label.visible = true
+		var training := mode.to_lower().contains("train")
+		label.visible = training
+		if not training:
+			label.text = "Rosamere · " + resolve_form_id(fighter).capitalize()
 		var form_id := resolve_form_id(fighter)
 		A11y.label_control(
 			label,
 			"Rosamere presentation card %s" % form_id,
-			"Three-form cosmology honesty. Presentation-only. Not HUMAN_ART. Digital a11y label — not device matrix pass."
+			"Active manifestation of Primordial Pink."
 		)
 		A11y.apply_reduce_motion_to_label(label)
 		mounted.append({

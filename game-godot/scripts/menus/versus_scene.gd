@@ -37,7 +37,10 @@ func _ready() -> void:
 				stage_name,
 			]
 		stage_label.text = stage_name
-		stage_label.add_theme_color_override("font_color", Vxp2BrandScript.COLOR_MUTED)
+		stage_label.add_theme_font_size_override("font_size", 22)
+		stage_label.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0))
+		stage_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 1))
+		stage_label.add_theme_constant_override("outline_size", 5)
 	Vxp2A11yScript.apply(self)
 	await _play_intro_ceremony()
 	SceneRouter.go("battle")

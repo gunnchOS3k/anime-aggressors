@@ -318,6 +318,15 @@ static func _add_background(root: Node2D, theme: Dictionary, lighting: Dictionar
 	])
 	bg.z_index = -20
 	root.add_child(bg)
+	var horizon := Polygon2D.new()
+	var ground := Color(theme.trim)
+	ground.a = 0.28
+	horizon.color = ground
+	horizon.polygon = PackedVector2Array([
+		Vector2(-1600, 140), Vector2(1600, 120), Vector2(1600, 640), Vector2(-1600, 660),
+	])
+	horizon.z_index = -16
+	root.add_child(horizon)
 	# Atmospheric bands (procedural, not placeholder grey slabs).
 	if not reduce_motion and perf_tier != "low":
 		var count := 4 if perf_tier == "high" else 2

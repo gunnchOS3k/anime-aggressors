@@ -119,12 +119,9 @@ static func _imported_cache_ready(res_path: String) -> bool:
 
 
 static func player_destination_copy(stage_data: Dictionary) -> String:
-	## Never surface PROCEDURAL_FINAL / engineer artStatus in player UI.
+	## Destination name only. layoutType and artStatus stay in data, off the player line.
 	var name := str(stage_data.get("displayName", stage_data.get("id", "Stage")))
-	var layout := str(stage_data.get("layoutType", "")).strip_edges()
-	if layout.is_empty():
-		return name
-	return "%s\n%s" % [name, layout]
+	return strip_engineer_status(name)
 
 
 static func strip_engineer_status(text: String) -> String:

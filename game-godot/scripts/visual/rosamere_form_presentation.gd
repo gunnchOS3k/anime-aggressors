@@ -104,7 +104,12 @@ static func _play_transition(fighter: Node, from_id: String, to_id: String, pres
 	if fighter.model_3d != null and fighter.model_3d.has_method("play_clip"):
 		fighter.model_3d.play_clip(clip)
 	var sfx_event := str(hook.get("sfx", presentation.get("transition_in_sfx", "transform")))
-	Sfx.play_event("rosamere", "transform", fighter)
+	var event := "rosamere.form." + to_id.to_lower() + ".in"
+	var already := fighter.has_method("get_meta") and int(fighter.get_meta("rosamere_form_audio_frame", -1)) == Engine.get_process_frames()
+	if not already:
+		if not from_id.is_empty():
+			Sfx.play_event("rosamere", "rosamere.form." + from_id.to_lower() + ".out", fighter)
+		Sfx.play_event("rosamere", event, fighter)
 	var cinematic := cinematic_beat_for_form(to_id)
 	if fighter.model_3d != null and fighter.model_3d.has_method("set_cinematic_expression"):
 		fighter.model_3d.set_cinematic_expression(str(cinematic.get("expression", presentation.get("cinematic_expression", ""))))
@@ -532,3 +537,28 @@ static func validate_production() -> Dictionary:
 		"HitResolver_untouched": true,
 		"Codex_combat_data_untouched": true,
 	}
+
+
+# One short-lived local visual, no simulation RNG or physics participation.
+static func emit_petals(fighter: Node2D, form_id: String) -> void:
+	if not fighter.is_inside_tree() or preload("res://scripts/ui/accessibility_surface.gd").reduce_motion_active():
+		return
+	var count := 8 if form_id == "FAMILIAR_ROSE" else (12 if form_id == "FIRST_BLOOM" else 16)
+	var ring := Node2D.new()
+	ring.name = "FirstLightPetals"
+	fighter.add_child(ring)
+	ring.position = Vector2(0, -52)
+	var timeline := ring.create_tween().set_parallel(true)
+	for index in range(count):
+		var p := Polygon2D.new()
+		p.polygon = PackedVector2Array([Vector2(0,0),Vector2(-4,-7),Vector2(-3,-11),Vector2(0,-10),Vector2(3,-11),Vector2(4,-7)])
+		p.color = [Color("F4A7C3"), Color("FFE6F1"), Color("FFD0E4"), Color("FFCB6B")][index % 4]
+		ring.add_child(p)
+		var angle := TAU * index / count
+		p.rotation = angle
+		p.position = Vector2.UP.rotated(angle) * 16
+		var edge := Vector2.UP.rotated(angle + .42) * (42 + count * 2 + 10 * (index % 2))
+		timeline.tween_property(p, "position", edge, .48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		timeline.tween_property(p, "rotation", angle + 1.28, .57)
+		timeline.tween_property(p, "modulate:a", 0., .34).set_delay(.22)
+	timeline.chain().tween_callback(ring.queue_free)

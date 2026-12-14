@@ -24,9 +24,9 @@ func _build() -> void:
 	_panel_bg = PanelContainer.new()
 	_panel_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.04, 0.07, 0.12, 0.78)
+	panel_style.bg_color = Color(0.05, 0.08, 0.14, 0.94)
 	panel_style.border_color = Vxp2BrandScript.COLOR_GOLD
-	panel_style.set_border_width_all(1)
+	panel_style.set_border_width_all(2)
 	panel_style.set_corner_radius_all(6)
 	panel_style.content_margin_left = 10
 	panel_style.content_margin_right = 10
@@ -67,7 +67,8 @@ func _build() -> void:
 	var aura_lbl := Label.new()
 	aura_lbl.text = "AURA"
 	aura_lbl.add_theme_font_size_override("font_size", 9)
-	aura_lbl.modulate = Color(1, 1, 1, 0.55)
+	aura_lbl.modulate = Color(1, 1, 1, 0.95)
+	aura_lbl.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0))
 	root.add_child(aura_lbl)
 	root.add_child(_aura_bar)
 
@@ -86,7 +87,12 @@ func configure(display_name: String, accent: Color, max_stocks: int, align_right
 	_max_stocks = maxi(1, max_stocks)
 	if _name_label:
 		_name_label.text = display_name
-		_name_label.add_theme_color_override("font_color", accent.lightened(0.25))
+		var name_color := accent.lerp(Color.WHITE, 0.82)
+		_name_label.add_theme_color_override("font_color", name_color)
+		_name_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 1))
+		_name_label.add_theme_constant_override("outline_size", 6)
+		_pct_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 1))
+		_pct_label.add_theme_constant_override("outline_size", 6)
 	if align_right and _name_label:
 		_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_rebuild_pips()
