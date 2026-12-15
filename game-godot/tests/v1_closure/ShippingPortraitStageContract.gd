@@ -43,7 +43,14 @@ func _run() -> void:
 		if env != null:
 			check(env.get_child_count() >= 12, stage_id + ":environment_depth")
 			check(env.get_meta("HUMAN_ART_APPROVED", true) == false, stage_id + ":env_art_flag")
-			check(str(env.get_meta("environment_pass", "")) == "SHIPPING_PROCEDURAL_DEPTH", stage_id + ":environment_pass")
+			check(str(env.get_meta("environment_pass", "")) == "SHIPPING_AUTHORED_SCENERY", stage_id + ":environment_pass")
+			check(bool(env.get_meta("textured", false)), stage_id + ":textured")
+			check(env.get_node_or_null("LightMotion") != null, stage_id + ":light_motion")
+			var textured := false
+			for child in env.get_children():
+				if child is Sprite2D and (child as Sprite2D).texture != null:
+					textured = true
+			check(textured, stage_id + ":sprite_texture")
 		_check_platforms(stage, data, stage_id)
 		var card: Dictionary = StagePresentation.card_for_stage(stage_id, data)
 		check(card.get("HUMAN_ART_APPROVED", true) == false, stage_id + ":presentation_art_false")

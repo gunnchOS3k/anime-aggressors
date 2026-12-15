@@ -283,9 +283,9 @@ static func build(stage_root: Node2D, stage_data: Dictionary, reduce_motion: boo
 		_add_ember_golden_slice_layers(stage_root, theme, reduce_motion, perf_tier)
 	_add_blast_guides(stage_root, stage_data.get("blastZones", {}), theme)
 	var main: Dictionary = stage_data.get("mainPlatform", {})
-	_add_platform(stage_root, main, theme, true)
+	_add_platform(stage_root, main, theme, true, stage_id)
 	for p in stage_data.get("sidePlatforms", []):
-		_add_platform(stage_root, p, theme, false)
+		_add_platform(stage_root, p, theme, false, stage_id)
 	_add_hazard_sockets(stage_root, stage_data.get("hazardSockets", []), theme)
 	_add_spawn_markers(stage_root, stage_data.get("spawnPoints", []), theme)
 	_add_a11y_edges(stage_root, main, stage_data)
@@ -352,7 +352,7 @@ static func _add_background(root: Node2D, theme: Dictionary, lighting: Dictionar
 	root.add_child(wash)
 
 
-static func _add_platform(root: Node2D, p: Dictionary, theme: Dictionary, is_main: bool) -> void:
+static func _add_platform(root: Node2D, p: Dictionary, theme: Dictionary, is_main: bool, stage_id: String = "") -> void:
 	var w := float(p.get("width", 800))
 	var h := float(p.get("height", 40))
 	var body := StaticBody2D.new()
@@ -375,6 +375,13 @@ static func _add_platform(root: Node2D, p: Dictionary, theme: Dictionary, is_mai
 		Vector2(w / 2.0, h / 2.0),
 		Vector2(-w / 2.0, h / 2.0),
 	])
+	if _ShippingEnv.covers(stage_id):
+		vis.texture = _ShippingEnv.surface_texture(stage_id)
+		vis.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		var uvs := PackedVector2Array()
+		for point in vis.polygon:
+			uvs.append(Vector2(point.x * 0.04, point.y * 0.04))
+		vis.uv = uvs
 	body.add_child(vis)
 
 	var lip := Polygon2D.new()

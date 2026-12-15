@@ -4,6 +4,7 @@ extends SceneTree
 ## Does not approve art. HUMAN_ART_APPROVED stays false.
 
 const BUILDER := preload("res://scripts/battle/stage_procedural_builder.gd")
+const MODEL := preload("res://scripts/fighters/fighter_model_3d.gd")
 
 const STAGES := [
 	"training-grid",
@@ -41,7 +42,8 @@ func _run() -> void:
 		var stage := Node2D.new()
 		stage.name = "Stage"
 		holder.add_child(stage)
-		BUILDER.build(stage, data, true)
+		BUILDER.build(stage, data, false)
+		_stand_fighters(stage, data)
 		var cam := Camera2D.new()
 		cam.name = "ShotCamera"
 		cam.position = Vector2(0, 60)
@@ -55,7 +57,7 @@ func _run() -> void:
 		label.add_theme_font_size_override("font_size", 28)
 		label.add_theme_color_override("font_color", Color(0.96, 0.97, 1))
 		holder.add_child(label)
-		for _i in 8:
+		for _i in 24:
 			await process_frame
 		await RenderingServer.frame_post_draw
 		var image := root.get_viewport().get_texture().get_image()
@@ -68,3 +70,21 @@ func _run() -> void:
 		await process_frame
 	print("SHIPPING_STAGE_SHOTS written=", written.size(), " ", written)
 	quit(0 if written.size() == STAGES.size() else 1)
+
+
+func _stand_fighters(stage: Node2D, data: Dictionary) -> void:
+	var gs = root.get_node("GameState")
+	var spawns: Array = data.get("spawnPoints", [])
+	var ids := ["ember-vale", "rook-ironside"]
+	for i in mini(ids.size(), spawns.size()):
+		var spawn: Dictionary = spawns[i]
+		var model = MODEL.new()
+		model.name = "ScaleFighter%d" % i
+		model.position = Vector2(float(spawn.get("x", 0)), float(spawn.get("y", 200)))
+		model.scale = Vector2(0.9, 0.9)
+		stage.add_child(model)
+		var fighter: Dictionary = gs.load_fighter(ids[i])
+		if model.has_method("configure"):
+			model.configure(fighter)
+		if model.has_method("set_presentation_context"):
+			model.set_presentation_context("BATTLE")

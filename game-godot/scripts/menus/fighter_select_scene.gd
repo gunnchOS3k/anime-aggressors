@@ -80,13 +80,14 @@ func _ready() -> void:
 	Vxp2BrandScript.apply_surface_chrome(self)
 	if title_label:
 		title_label.text = "Choose Your Fighter"
+	_ensure_roster_scroll()
+	_ensure_preview_column()
 	_ensure_preview_host()
 	_skin_preview_frame()
-	_layout_action_bar_safe()
 	_ensure_preview_chrome()
 	_ensure_body_variant_controls()
 	_ensure_collection_controls()
-	_layout_preview_chrome()
+	_layout_select()
 	if _PresentationGates.showcase_flourish_enabled:
 		_ensure_showcase_flourish()
 	_build_grid()
@@ -96,13 +97,13 @@ func _ready() -> void:
 		_ensure_select_move_list_button()
 	if _PresentationGates.showcase_flourish_enabled:
 		_ensure_flourish_controls()
-	_layout_preview_chrome()
-	call_deferred("_layout_preview_chrome")
+	_layout_select()
 	Vxp2GlyphScript.attach(self, ["confirm", "back"])
 	Vxp2A11yScript.apply(self)
 	_update_start_match_cta()
 	_ensure_art_review_overlay()
 	_ensure_lockin_callout()
+	call_deferred("_layout_select")
 
 
 func reload_selectable_roster() -> void:
@@ -112,55 +113,280 @@ func reload_selectable_roster() -> void:
 	_build_grid()
 	_refresh()
 	_update_preview(_cursor, false)
+	_layout_select()
+
+
+func _ensure_roster_scroll() -> void:
+	if grid == null or grid.get_parent() is ScrollContainer:
+		return
+	var scroll := ScrollContainer.new()
+	scroll.name = "RosterScroll"
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var parent := grid.get_parent()
+	var at := grid.get_index()
+	parent.remove_child(grid)
+	parent.add_child(scroll)
+	parent.move_child(scroll, at)
+	scroll.add_child(grid)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+func _preview_host() -> Control:
+	var host := get_node_or_null("%PreviewHost") as Control
+	if host != null:
+		return host
+	host = find_child("PreviewHost", true, false) as Control
+	if host != null and not host.unique_name_in_owner:
+		host.unique_name_in_owner = true
+	return host
+
+
+func _ensure_preview_column() -> VBoxContainer:
+	var host := _preview_host()
+	var column: VBoxContainer = null
+	if host != null and host.get_parent() is VBoxContainer and str(host.get_parent().name) == "PreviewColumn":
+		column = host.get_parent() as VBoxContainer
+	if column == null:
+		column = VBoxContainer.new()
+		column.name = "PreviewColumn"
+		column.add_theme_constant_override("separation", 8)
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		if host != null and host.get_parent() != null:
+			var parent := host.get_parent()
+			var at := host.get_index()
+			parent.remove_child(host)
+			parent.add_child(column)
+			parent.move_child(column, at)
+			column.add_child(host)
+		else:
+			var row := get_node_or_null("VBox/SelectRow")
+			if row != null:
+				row.add_child(column)
+	if not column.is_inside_tree():
+		var row2 := get_node_or_null("VBox/SelectRow")
+		if row2 != null:
+			row2.add_child(column)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return column
 
 
 func _ensure_preview_chrome() -> void:
 	if _preview_chrome != null and is_instance_valid(_preview_chrome):
 		return
-	var host := get_node_or_null("%PreviewHost") as Control
-	if host != null and host.get_parent() != null and str(host.get_parent().name) == "PreviewColumn":
-		var column := host.get_parent()
-		var row := column.get_parent()
-		if row != null:
-			var at := column.get_index()
-			column.remove_child(host)
-			row.add_child(host)
-			row.move_child(host, at)
-		column.queue_free()
+	var column := _ensure_preview_column()
+	var scroll := ScrollContainer.new()
+	scroll.name = "PreviewChromeScroll"
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	column.add_child(scroll)
 	_preview_chrome = VBoxContainer.new()
 	_preview_chrome.name = "PreviewChrome"
-	_preview_chrome.z_index = 8
 	_preview_chrome.mouse_filter = Control.MOUSE_FILTER_STOP
-	_preview_chrome.add_theme_constant_override("separation", 4)
-	add_child(_preview_chrome)
+	_preview_chrome.add_theme_constant_override("separation", 6)
+	_preview_chrome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_preview_chrome)
 
 
 func _layout_preview_chrome() -> void:
-	var host := get_node_or_null("%PreviewHost") as Control
+	_layout_select()
+
+
+func _viewport_size() -> Vector2:
 	var vp := get_viewport().get_visible_rect().size
-	if vp.y < 32.0:
+	if vp.x < 32.0 or vp.y < 32.0:
+		vp = size
+	if vp.x < 32.0 or vp.y < 32.0:
 		vp = Vector2(1280, 720)
+	return vp
+
+
+func _layout_select() -> void:
+	var vp := _viewport_size()
+	var short := vp.y < 760.0
+	var narrow := vp.x < 1100.0
+	grow_vertical = Control.GROW_DIRECTION_END
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	position = Vector2.ZERO
+	size = vp
+	var vbox := get_node_or_null("VBox") as Control
+	var prompt_h := 44.0
+	var bar_h := 76.0 if not short else 64.0
+	var safe := DisplayServer.get_display_safe_area()
+	var safe_inset := 0.0
+	if safe.size.y > vp.y * 0.8 and safe.size.y <= vp.y + 2.0:
+		safe_inset = minf(28.0, maxf(0.0, vp.y - float(safe.position.y + safe.size.y)))
+	var bottom_gap := prompt_h + 12.0 + safe_inset
+	if action_bar != null and is_instance_valid(action_bar):
+		action_bar.offset_left = 28.0
+		action_bar.offset_right = -28.0
+		action_bar.offset_bottom = -bottom_gap
+		action_bar.offset_top = -bottom_gap - bar_h
+	if vbox != null:
+		vbox.grow_vertical = Control.GROW_DIRECTION_END
+		vbox.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		vbox.clip_contents = false
+		var left := 20.0 if narrow else 28.0
+		var vbox_h := vp.y - 8.0 - (bottom_gap + bar_h + 8.0)
+		vbox.position = Vector2(left, 8.0)
+		vbox.size = Vector2(maxf(320.0, vp.x - left * 2.0), maxf(240.0, vbox_h))
+		vbox.offset_left = left
+		vbox.offset_top = 8.0
+		vbox.offset_right = left + vbox.size.x
+		vbox.offset_bottom = 8.0 + vbox.size.y
+	if title_label != null:
+		title_label.clip_text = false
+		title_label.custom_minimum_size = Vector2(0, 32 if short else 40)
+		title_label.text = "Choose Your Fighter"
+	if grid != null:
+		if vp.x >= 1180.0:
+			grid.columns = 5
+		elif vp.x < 900.0:
+			grid.columns = 2
+		elif narrow:
+			grid.columns = 3
+		else:
+			grid.columns = 4
+	var tile_w := 156.0 if grid != null and grid.columns >= 5 else (148.0 if short or narrow else 168.0)
+	var tile_h := 146.0 if short else 150.0
+	for tile in _tiles:
+		if tile is Control:
+			(tile as Control).custom_minimum_size = Vector2(tile_w, tile_h)
+	var column := _ensure_preview_column()
+	column.custom_minimum_size = Vector2(248.0 if narrow else 280.0, 0)
+	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var host := _preview_host()
+	var host_h := 140.0 if short else (180.0 if vp.y < 900.0 else 210.0)
+	var scroll := column.get_node_or_null("PreviewChromeScroll") as ScrollContainer
+	var reserved := 0.0
+	if scroll != null and _preview_chrome != null:
+		var wanted := _preview_chrome.get_combined_minimum_size().y
+		reserved = wanted
+		var fixed := (32.0 if short else 40.0) + 56.0 + (44.0 if short else 64.0) + 40.0
+		var vbox_h := vp.y - 8.0 - (bottom_gap + bar_h + 8.0)
+		var column_budget := vbox_h - fixed
+		if host_h + reserved > column_budget:
+			reserved = minf(reserved, maxf(132.0, column_budget - 120.0))
+			host_h = maxf(120.0, column_budget - reserved)
+		scroll.custom_minimum_size = Vector2(240, reserved)
+		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if reserved + 1.0 < wanted else ScrollContainer.SCROLL_MODE_SHOW_NEVER
+		scroll.size_flags_vertical = Control.SIZE_SHRINK_END
 	if host != null:
-		host.custom_minimum_size = Vector2(230, 220)
+		host.custom_minimum_size = Vector2(220, host_h)
 		host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		host.clip_contents = true
-	var column_w := 236.0
-	var right := 16.0
-	var chrome_h := 208.0
-	var bar_top := vp.y - 140.0
-	if action_bar != null and is_instance_valid(action_bar):
-		bar_top = action_bar.global_position.y
-	if _preview_chrome != null:
-		_preview_chrome.clip_contents = true
-		_preview_chrome.custom_minimum_size = Vector2(0, 0)
-		_preview_chrome.position = Vector2(vp.x - right - column_w, bar_top - chrome_h - 6.0)
-		_preview_chrome.size = Vector2(column_w, chrome_h)
+	if _preview_chrome != null and is_instance_valid(_preview_chrome):
+		_preview_chrome.clip_contents = false
+		_preview_chrome.position = Vector2.ZERO
+		_preview_chrome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_preview_chrome.custom_minimum_size = Vector2(240, 0)
+	if detail != null:
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var natural := detail.get_combined_minimum_size().y
+		var cap := 118.0 if short else 132.0
+		_limit_detail_height(minf(maxf(natural, 44.0), cap))
+	_place_controller_prompts(prompt_h)
 	_place_preview_model()
+
+
+func _limit_detail_height(max_h: float) -> void:
+	if detail == null:
+		return
+	var parent := detail.get_parent()
+	if parent == null:
+		return
+	var scroll: ScrollContainer = parent as ScrollContainer if parent is ScrollContainer else null
+	if scroll == null:
+		scroll = ScrollContainer.new()
+		scroll.name = "DetailScroll"
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var at := detail.get_index()
+		parent.remove_child(detail)
+		parent.add_child(scroll)
+		parent.move_child(scroll, at)
+		scroll.add_child(detail)
+	scroll.custom_minimum_size = Vector2(0, max_h)
+	scroll.size_flags_vertical = Control.SIZE_SHRINK_END
+	detail.custom_minimum_size = Vector2(0, 0)
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+func _place_controller_prompts(prompt_h: float = 44.0) -> void:
+	var row := get_node_or_null("PromptRow") as HBoxContainer
+	if row == null:
+		row = HBoxContainer.new()
+		row.name = "PromptRow"
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 18)
+		add_child(row)
+	row.z_index = 2
+	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	row.offset_left = 24.0
+	row.offset_right = -24.0
+	row.offset_bottom = -6.0
+	row.offset_top = -6.0 - prompt_h
+	var footer := get_node_or_null("%FooterHint") as Label
+	if footer != null and footer.get_parent() != row:
+		footer.reparent(row)
+	if footer != null:
+		footer.text = "[A] Confirm     [B] Back"
+		footer.clip_text = true
+		footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var strip := get_node_or_null("Vxp2GlyphStrip") as Control
+	if strip != null and strip.get_parent() != row:
+		strip.reparent(row)
+	if strip != null:
+		strip.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		strip.position = Vector2.ZERO
+		strip.offset_left = 0.0
+		strip.offset_top = 0.0
+		strip.offset_right = 0.0
+		strip.offset_bottom = 0.0
+
+
+func layout_audit() -> Dictionary:
+	var title := get_node_or_null("%Title") as Control
+	var host := _preview_host()
+	var prompt := get_node_or_null("PromptRow") as Control
+	var title_ok := title != null and title.size.y >= 28.0 and title.global_position.y >= -1.0
+	var detail_box: Control = detail
+	var detail_scroll := get_node_or_null("VBox/DetailScroll") as Control
+	if detail_scroll != null:
+		detail_box = detail_scroll
+	var detail_ok := detail_box != null and action_bar != null and detail_box.global_position.y + detail_box.size.y <= action_bar.global_position.y + 1.0
+	var chrome_box: Control = _preview_chrome
+	var chrome_scroll := get_node_or_null("VBox/SelectRow/PreviewColumn/PreviewChromeScroll") as Control
+	if chrome_scroll != null:
+		chrome_box = chrome_scroll
+	var chrome_ok := chrome_box == null or action_bar == null or chrome_box.global_position.y + chrome_box.size.y <= action_bar.global_position.y + 1.0
+	var prompt_ok := prompt == null or action_bar == null or prompt.global_position.y + 1.0 >= action_bar.global_position.y + action_bar.size.y
+	var preview_ok := host != null and host.size.y >= 120.0
+	return {
+		"viewport": _viewport_size(),
+		"title_visible": title_ok,
+		"detail_above_actions": detail_ok,
+		"chrome_above_actions": chrome_ok,
+		"prompt_below_actions": prompt_ok,
+		"preview_tall_enough": preview_ok,
+		"title_h": title.size.y if title != null else 0.0,
+		"title_y": title.global_position.y if title != null else -1.0,
+		"preview_h": host.size.y if host != null else 0.0,
+		"detail_bottom": detail_box.global_position.y + detail_box.size.y if detail_box != null else -1.0,
+		"action_top": action_bar.global_position.y if action_bar != null else -1.0,
+		"chrome_bottom": chrome_box.global_position.y + chrome_box.size.y if chrome_box != null else -1.0,
+		"prompt_top": prompt.global_position.y if prompt != null else -1.0,
+		"action_bottom": action_bar.global_position.y + action_bar.size.y if action_bar != null else -1.0,
+	}
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_SIZE_CHANGED:
-		_layout_preview_chrome()
+		_layout_select()
 
 
 func _ensure_body_variant_controls() -> void:
@@ -175,13 +401,15 @@ func _ensure_body_variant_controls() -> void:
 	_variant_male_btn.name = "BodyVariantMale"
 	_variant_male_btn.text = "Male"
 	_variant_male_btn.toggle_mode = true
-	_variant_male_btn.custom_minimum_size = Vector2(72, 36)
+	_variant_male_btn.custom_minimum_size = Vector2(0, 36)
+	_variant_male_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_variant_male_btn.button_pressed = _pending_body_variant == "male"
 	_variant_male_btn.pressed.connect(func() -> void: _set_pending_body_variant("male"))
 	_variant_female_btn = Button.new()
 	_variant_female_btn.name = "BodyVariantFemale"
 	_variant_female_btn.text = "Female"
-	_variant_female_btn.custom_minimum_size = Vector2(84, 36)
+	_variant_female_btn.custom_minimum_size = Vector2(0, 36)
+	_variant_female_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_variant_female_btn.toggle_mode = true
 	_variant_female_btn.button_pressed = _pending_body_variant == "female"
 	_variant_female_btn.pressed.connect(func() -> void: _set_pending_body_variant("female"))
@@ -191,20 +419,23 @@ func _ensure_body_variant_controls() -> void:
 	_gray_btn.name = "PrismaticGraySkin"
 	_gray_btn.text = "Prismatic Gray"
 	_gray_btn.toggle_mode = true
+	_gray_btn.custom_minimum_size = Vector2(0, 36)
+	_gray_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gray_btn.pressed.connect(func():
 		if _roster[_cursor] not in CampaignRuntime.progress.get("gray_routes", []): return
 		_pending_story_skin = "BASE" if _pending_story_skin == "PRISMATIC_GRAY" else "PRISMATIC_GRAY"
 		_preview_fighter_id = ""
 		_refresh()
 		_update_preview(_cursor, false))
-	row.add_child(_gray_btn)
 	_variant_hint = Label.new()
 	_variant_hint.name = "BodyVariantHint"
-	_variant_hint.text = "Same kit and animation"
-	_variant_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_variant_hint.text = "Same kit and animation. Living Legends is provisional."
+	_variant_hint.clip_text = true
+	_variant_hint.custom_minimum_size = Vector2(0, 18)
 	var col := VBoxContainer.new()
 	col.name = "BodyVariantControls"
-	col.z_index = 4
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
 	col.add_child(row)
 	col.add_child(_variant_hint)
 	parent.add_child(col)
@@ -215,24 +446,26 @@ func _ensure_collection_controls() -> void:
 	if _collection_original_btn != null:
 		return
 	var parent: Control = _preview_chrome if _preview_chrome != null else self
-	var row := VBoxContainer.new()
+	var row := HBoxContainer.new()
 	row.name = "AppearanceCollectionRow"
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 8)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_collection_original_btn = Button.new()
 	_collection_original_btn.name = "OriginalSpectrum"
 	_collection_original_btn.text = "Original Spectrum"
 	_collection_original_btn.toggle_mode = true
-	_collection_original_btn.custom_minimum_size = Vector2(0, 32)
+	_collection_original_btn.custom_minimum_size = Vector2(0, 36)
 	_collection_original_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_collection_original_btn.add_theme_font_size_override("font_size", 13)
 	_collection_original_btn.pressed.connect(func() -> void: _apply_collection(_Appearance.ORIGINAL))
 	_collection_living_btn = Button.new()
 	_collection_living_btn.name = "LivingLegends"
 	_collection_living_btn.text = "Living Legends"
 	_collection_living_btn.toggle_mode = true
 	_collection_living_btn.tooltip_text = "Provisional experimental look. Same fighter, no purchase."
-	_collection_living_btn.custom_minimum_size = Vector2(0, 32)
+	_collection_living_btn.custom_minimum_size = Vector2(0, 36)
 	_collection_living_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_collection_living_btn.add_theme_font_size_override("font_size", 13)
 	_collection_living_btn.pressed.connect(func() -> void: _apply_collection(_Appearance.LIVING))
 	row.add_child(_collection_original_btn)
 	row.add_child(_collection_living_btn)
@@ -244,20 +477,22 @@ func _ensure_collection_controls() -> void:
 		var btn := Button.new()
 		btn.text = str(spec[0])
 		btn.toggle_mode = true
-		btn.custom_minimum_size = Vector2(72, 30)
+		btn.custom_minimum_size = Vector2(72, 36)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var tone := float(spec[1])
 		btn.pressed.connect(func() -> void: _apply_undertone(tone))
 		btn.set_meta("undertone", tone)
 		_undertone_row.add_child(btn)
-	parent.add_child(_undertone_row)
 	_reset_look_btn = Button.new()
 	_reset_look_btn.name = "ResetLook"
-	_reset_look_btn.text = "Reset to Original"
-	_reset_look_btn.custom_minimum_size = Vector2(0, 30)
+	_reset_look_btn.text = "Reset"
+	_reset_look_btn.custom_minimum_size = Vector2(64, 36)
 	_reset_look_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_reset_look_btn.pressed.connect(_reset_look)
-	parent.add_child(_reset_look_btn)
+	_undertone_row.add_child(_reset_look_btn)
+	parent.add_child(_undertone_row)
+	if _gray_btn != null:
+		parent.add_child(_gray_btn)
 	_sync_collection_controls()
 
 
@@ -345,7 +580,10 @@ func _rebake_tiles() -> void:
 			continue
 		var id := str(_roster[i])
 		var data: Dictionary = GameState.load_fighter(id)
-		sil.configure(id, Color(data.get("color", Color.WHITE)), Color(data.get("auraColor", Color.WHITE)))
+		var life: Dictionary = _CharacterLife.for_id(id)
+		var profile = _Presentation.from_life_dict(id, life, data)
+		sil.configure(id, profile.primary_color, profile.accent_color)
+		_apply_tile_identity_chrome(tile, id, profile)
 
 
 func _sync_gray_route_visibility() -> void:
@@ -415,26 +653,10 @@ func _apply_dual_form_tile_preview(tile: Button, fighter_id: String) -> void:
 
 
 func _layout_action_bar_safe() -> void:
-	## Keep Lock In / CONTINUE TO STAGE above system gesture / touch overlays on Pixel landscape.
-	if action_bar == null:
-		return
-	var safe := DisplayServer.get_display_safe_area()
-	var vp := get_viewport().get_visible_rect().size
-	var bottom_inset := 24.0
-	if safe.size.y > 0.0 and vp.y > 0.0:
-		bottom_inset = maxf(24.0, vp.y - float(safe.position.y + safe.size.y) + 16.0)
-	var bar_bottom := -maxf(52.0, bottom_inset)
-	action_bar.offset_bottom = bar_bottom
-	action_bar.offset_top = bar_bottom - 80.0
+	## Keep Lock In / CONTINUE TO STAGE above the prompt row and the system safe area.
+	_layout_select()
 	if start_match_btn:
-		start_match_btn.add_theme_font_size_override("font_size", 22)
-	# Shrink preview on short landscape viewports so CTA never clips.
-	var host := get_node_or_null("%PreviewHost") as Control
-	if host and vp.y < 640.0:
-		host.custom_minimum_size = Vector2(200, 220)
-	elif host:
-		host.custom_minimum_size = Vector2(220, 130)
-	_place_preview_model()
+		start_match_btn.add_theme_font_size_override("font_size", 20)
 
 
 func _skin_preview_frame() -> void:
@@ -476,9 +698,9 @@ func _ensure_flourish_controls() -> void:
 	_flourish_btn.custom_minimum_size = Vector2(0, 32)
 	_flourish_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_flourish_btn.pressed.connect(func(): _try_showcase_flourish("touch"))
-	var parent: Control = _preview_chrome if _preview_chrome != null else self
+	var body_row := _preview_chrome.get_node_or_null("BodyVariantControls/BodyVariantRow") if _preview_chrome != null else null
+	var parent: Control = body_row if body_row != null else (_preview_chrome if _preview_chrome != null else self)
 	parent.add_child(_flourish_btn)
-	parent.move_child(_flourish_btn, 0)
 
 
 func _try_showcase_flourish(source: String) -> void:
@@ -561,21 +783,19 @@ func _teardown_preview() -> void:
 
 
 func _ensure_preview_host() -> void:
-	var host := get_node_or_null("%PreviewHost") as Control
+	var host := _preview_host()
 	if host == null:
-		# Runtime host if scene not yet patched
 		host = Control.new()
 		host.name = "PreviewHost"
-		host.custom_minimum_size = Vector2(300, 380)
-		host.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		host.offset_left = -340.0
-		host.offset_top = 72.0
-		host.offset_right = -40.0
-		host.offset_bottom = 460.0
+		host.unique_name_in_owner = true
+		host.custom_minimum_size = Vector2(240, 210)
+		host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(host)
+		var column := _ensure_preview_column()
+		column.add_child(host)
+		column.move_child(host, 0)
 	else:
-		host.custom_minimum_size = Vector2(220, 130)
+		host.custom_minimum_size = Vector2(240, 210)
 		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	host.clip_contents = true
 	_preview_model = host.get_node_or_null("SelectModel") as Node2D
@@ -587,7 +807,7 @@ func _ensure_preview_host() -> void:
 
 
 func _place_preview_model() -> void:
-	var host := get_node_or_null("%PreviewHost") as Control
+	var host := _preview_host()
 	if host == null or _preview_model == null or not is_instance_valid(_preview_model):
 		return
 	host.clip_contents = true
@@ -595,18 +815,14 @@ func _place_preview_model() -> void:
 	if size.y < 32.0:
 		size = host.custom_minimum_size
 	if size.y < 32.0:
-		size = Vector2(240, 220)
-	var figure_h := size.y
-	if _preview_chrome != null and is_instance_valid(_preview_chrome):
-		var room := _preview_chrome.global_position.y - host.global_position.y - 8.0
-		if room > 80.0:
-			figure_h = minf(figure_h, room)
+		size = Vector2(240, 200)
+	# Select preview sprite is a 256x320 viewport at 0.48, offset +18 on Y.
 	var sprite := Vector2(256.0, 320.0) * 0.48
-	var fit := minf((size.x - 12.0) / sprite.x, (figure_h - 12.0) / sprite.y)
-	fit = clampf(fit, 0.28, 1.15)
-	_preview_model.z_index = 0
+	var fit := minf((size.x - 16.0) / sprite.x, (size.y - 16.0) / sprite.y)
+	fit = clampf(fit, 0.45, 1.35)
+	_preview_model.z_index = 1
 	_preview_model.scale = Vector2(fit, fit)
-	_preview_model.position = Vector2(size.x * 0.5, figure_h * 0.56)
+	_preview_model.position = Vector2(size.x * 0.5, size.y * 0.5 - 18.0 * fit)
 
 
 func _build_grid() -> void:
@@ -644,6 +860,11 @@ func _apply_tile_identity_chrome(tile: Button, fighter_id: String, profile) -> v
 		identity = contract.identity_colors(fighter_id)
 	var primary: Color = identity.get("tile_primary", profile.primary_color)
 	var accent: Color = identity.get("tile_accent", profile.accent_color)
+	var depth: Color = identity.get("tile_depth", primary)
+	var plate_alpha := float(identity.get("tile_plate_alpha", -1.0))
+	var strong := plate_alpha >= 0.5
+	if plate_alpha < 0.0:
+		plate_alpha = 0.28
 	var plate := tile.get_node_or_null("IdentityPlate") as ColorRect
 	if plate == null:
 		plate = ColorRect.new()
@@ -652,17 +873,49 @@ func _apply_tile_identity_chrome(tile: Button, fighter_id: String, profile) -> v
 		plate.set_anchors_preset(Control.PRESET_FULL_RECT)
 		tile.add_child(plate)
 		tile.move_child(plate, 0)
-	plate.color = Color(primary.r, primary.g, primary.b, 0.28)
+	plate.color = Color(primary.r, primary.g, primary.b, plate_alpha)
+	var wash := tile.get_node_or_null("IdentityDepth") as ColorRect
+	if wash == null:
+		wash = ColorRect.new()
+		wash.name = "IdentityDepth"
+		wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wash.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		wash.anchor_bottom = 0.46
+		wash.offset_bottom = 0.0
+		tile.add_child(wash)
+		tile.move_child(wash, 1)
+	wash.visible = strong
+	wash.color = Color(depth.r, depth.g, depth.b, plate_alpha)
+	var rail := tile.get_node_or_null("IdentityRail") as ColorRect
+	if rail == null:
+		rail = ColorRect.new()
+		rail.name = "IdentityRail"
+		rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rail.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		rail.offset_right = 7.0
+		tile.add_child(rail)
+	rail.visible = strong
+	rail.color = Color(accent.r, accent.g, accent.b, 0.95)
 	var rule := tile.get_node_or_null("IdentityAccent") as ColorRect
 	if rule == null:
 		rule = ColorRect.new()
 		rule.name = "IdentityAccent"
 		rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rule.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		rule.offset_top = -6.0
 		tile.add_child(rule)
-	rule.color = Color(accent.r, accent.g, accent.b, 0.92)
-	tile.add_theme_color_override("font_color", accent.lerp(Color.WHITE, 0.15))
+	rule.offset_top = -10.0 if strong else -6.0
+	rule.color = Color(accent.r, accent.g, accent.b, 0.96 if strong else 0.92)
+	var ink := accent.lerp(Color.WHITE, 0.15)
+	if fighter_id == "yin":
+		ink = Color(0.968627, 0.952941, 0.909804)
+	elif fighter_id == "yang":
+		ink = Color(0.968627, 0.952941, 0.909804)
+	elif fighter_id == "rosamere":
+		ink = Color(1.0, 0.95, 0.97)
+	tile.add_theme_color_override("font_color", ink)
+	var name_l := tile.get_node_or_null("VBox/NameLabel") as Label
+	if name_l != null:
+		name_l.add_theme_color_override("font_color", ink)
 
 
 func _on_tile_focused(index: int) -> void:
@@ -786,7 +1039,7 @@ func _update_preview(index: int, lock_in: bool) -> void:
 
 
 func _recreate_preview_model() -> void:
-	var host := get_node_or_null("%PreviewHost") as Control
+	var host := _preview_host()
 	if host == null:
 		return
 	if _preview_model != null and is_instance_valid(_preview_model):

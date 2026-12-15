@@ -1,7 +1,10 @@
 extends RefCounted
-## Shipping-stage scenery past the sparse proxy bars.
-## Procedural polygons only. This is not a human-art pass.
-## HUMAN_ART_APPROVED stays false. Collision is not touched.
+## In-engine scenery for the six shipping stages.
+## Textures, shaped geometry, and glow motion sit behind the fighters.
+## Collision and platform positions stay in the stage JSON.
+## HUMAN_ART_APPROVED stays false. This is not final art.
+
+const _Motion = preload("res://scripts/battle/shipping_stage_light_motion.gd")
 
 const IDS := [
 	"training-grid",
@@ -12,19 +15,41 @@ const IDS := [
 	"ember-courtyard",
 ]
 
+static var _textures: Dictionary = {}
+
 
 static func covers(stage_id: String) -> bool:
 	return stage_id in IDS
 
 
-static func install(root: Node2D, stage_id: String, theme: Dictionary, _reduce_motion: bool = false) -> Node2D:
+static func surface_texture(stage_id: String) -> Texture2D:
+	match stage_id:
+		"training-grid":
+			return _texture("grid")
+		"skyline-arena":
+			return _texture("metal")
+		"neon-rooftops":
+			return _texture("metal")
+		"cascade-foundry":
+			return _texture("brick")
+		"void-pier":
+			return _texture("wood")
+		"ember-courtyard":
+			return _texture("stone")
+		_:
+			return _texture("stone")
+
+
+static func install(root: Node2D, stage_id: String, theme: Dictionary, reduce_motion: bool = false) -> Node2D:
 	if not covers(stage_id):
 		return null
 	var env := Node2D.new()
 	env.name = "ShippingEnvironment"
-	env.z_index = -11
+	env.z_index = -8
 	env.set_meta("HUMAN_ART_APPROVED", false)
-	env.set_meta("environment_pass", "SHIPPING_PROCEDURAL_DEPTH")
+	env.set_meta("environment_pass", "SHIPPING_AUTHORED_SCENERY")
+	env.set_meta("textured", true)
+	env.set_meta("light_animation", not reduce_motion)
 	root.add_child(env)
 	match stage_id:
 		"skyline-arena":
@@ -39,7 +64,85 @@ static func install(root: Node2D, stage_id: String, theme: Dictionary, _reduce_m
 			_courtyard(env, theme)
 		"training-grid":
 			_dojo(env, theme)
+	var motion := _Motion.new()
+	motion.name = "LightMotion"
+	env.add_child(motion)
+	motion.configure(reduce_motion)
 	return env
+
+
+static func _texture(kind: String) -> Texture2D:
+	if _textures.has(kind):
+		return _textures[kind]
+	var image := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	image.fill(Color(1, 1, 1, 1))
+	match kind:
+		"brick":
+			for y in 48:
+				for x in 48:
+					var row := int(y / 8)
+					var shift := 12 if row % 2 == 0 else 0
+					var mortar := (y % 8) < 1 or ((x + shift) % 24) < 1
+					image.set_pixel(x, y, Color(0.55, 0.42, 0.36, 1) if mortar else Color(0.82, 0.55, 0.42, 1))
+		"wood":
+			for y in 48:
+				for x in 48:
+					var plank := int(y / 10)
+					var grain := 0.78 + 0.16 * sin(float(x) * 0.7 + float(plank))
+					var seam := (y % 10) == 0
+					image.set_pixel(x, y, Color(0.28, 0.2, 0.16, 1) if seam else Color(0.45 * grain, 0.3 * grain, 0.22 * grain, 1))
+		"water":
+			for y in 48:
+				for x in 48:
+					var band := 0.45 + 0.25 * sin(float(y) * 0.45 + float(x) * 0.08)
+					image.set_pixel(x, y, Color(0.15, 0.35 * band, 0.55 + 0.2 * band, 1))
+		"stone":
+			for y in 48:
+				for x in 48:
+					var n := sin(float(x) * 0.9) * cos(float(y) * 0.7)
+					var block := (x % 16) < 1 or (y % 16) < 1
+					var shade := 0.62 + n * 0.12
+					image.set_pixel(x, y, Color(0.35, 0.28, 0.24, 1) if block else Color(shade, shade * 0.82, shade * 0.7, 1))
+		"metal":
+			for y in 48:
+				for x in 48:
+					var streak := 0.55 + 0.2 * sin(float(x) * 0.5)
+					var rivet := (x % 16) > 13 and (y % 16) > 13
+					image.set_pixel(x, y, Color(0.85, 0.9, 0.95, 1) if rivet else Color(streak, streak * 1.02, streak * 1.08, 1))
+		"neon":
+			for y in 48:
+				for x in 48:
+					var t := float(x) / 47.0
+					image.set_pixel(x, y, Color(0.95, 0.2 + 0.5 * (1.0 - t), 0.85, 1))
+		"window":
+			for y in 48:
+				for x in 48:
+					var frame: bool = x < 3 or y < 3 or x > 44 or y > 44 or absi(x - 24) < 2 or absi(y - 24) < 2
+					var lit := ((x / 8) + (y / 8)) % 3 != 0
+					image.set_pixel(x, y, Color(0.15, 0.18, 0.22, 1) if frame else (Color(0.95, 0.9, 0.55, 1) if lit else Color(0.12, 0.2, 0.32, 1)))
+		"grid":
+			for y in 48:
+				for x in 48:
+					var line := (x % 12) == 0 or (y % 12) == 0
+					image.set_pixel(x, y, Color(0.55, 0.9, 0.62, 1) if line else Color(0.16, 0.2, 0.18, 1))
+		_:
+			image.fill(Color(0.5, 0.5, 0.5, 1))
+	var tex := ImageTexture.create_from_image(image)
+	_textures[kind] = tex
+	return tex
+
+
+static func _sprite(parent: Node, node_name: String, kind: String, tint: Color, rect: Rect2, z: int) -> Sprite2D:
+	var sprite := Sprite2D.new()
+	sprite.name = node_name
+	sprite.texture = _texture(kind)
+	sprite.centered = false
+	sprite.position = rect.position
+	sprite.scale = Vector2(rect.size.x / 48.0, rect.size.y / 48.0)
+	sprite.modulate = tint
+	sprite.z_index = z
+	parent.add_child(sprite)
+	return sprite
 
 
 static func _poly(parent: Node, node_name: String, color: Color, points: Array, z: int) -> void:
@@ -54,117 +157,121 @@ static func _poly(parent: Node, node_name: String, color: Color, points: Array, 
 	parent.add_child(poly)
 
 
-static func _rect(parent: Node, node_name: String, color: Color, x: float, y: float, w: float, h: float, z: int) -> void:
-	_poly(parent, node_name, color, [
-		Vector2(x, y), Vector2(x + w, y), Vector2(x + w, y + h), Vector2(x, y + h),
-	], z)
-
-
-static func _disc(parent: Node, node_name: String, color: Color, center: Vector2, radius: float, z: int) -> void:
-	var points: Array = []
-	for i in 12:
-		var a := TAU * float(i) / 12.0
-		points.append(center + Vector2(cos(a), sin(a)) * radius)
-	_poly(parent, node_name, color, points, z)
-
-
 static func _skyline(env: Node2D, theme: Dictionary) -> void:
-	var far := Color(0.07, 0.12, 0.22, 0.95)
-	var near := Color(theme.platform.r, theme.platform.g, theme.platform.b, 0.92)
-	var glass := Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.85)
-	_rect(env, "River", Color(0.05, 0.16, 0.28, 0.55), -980, 210, 1960, 220, -6)
-	var heights := [150, 220, 180, 280, 210, 320, 190, 260, 170, 300, 200, 240]
+	var far := Color(0.1, 0.16, 0.28, 1)
+	var near := Color(theme.platform.r, theme.platform.g, theme.platform.b, 1)
+	_sprite(env, "River", "water", Color(0.35, 0.7, 1, 0.85), Rect2(-980, 250, 1960, 280), -6)
+	var heights := [180, 260, 210, 320, 240, 360, 200, 300, 190, 340, 220, 280]
 	for i in heights.size():
 		var h: float = heights[i]
-		var x := -620.0 + float(i) * 108.0
-		var w := 62.0 + float(i % 3) * 8.0
-		_rect(env, "Tower%d" % i, far if i % 2 == 0 else near, x, 240.0 - h, w, h, -4)
-		var windows := 0
-		var wy := 240.0 - h + 16.0
-		while wy < 220.0 and windows < 8:
-			_rect(env, "Win%d_%d" % [i, windows], glass, x + 10.0, wy, w - 22.0, 6.0, -3)
-			wy += 22.0
-			windows += 1
-		if i % 4 == 0:
-			_rect(env, "Antenna%d" % i, glass, x + w * 0.45, 240.0 - h - 36.0, 3.0, 36.0, -3)
-	_disc(env, "Moon", Color(0.85, 0.92, 1.0, 0.35), Vector2(460, -220), 36.0, -5)
+		var x := -680.0 + float(i) * 112.0
+		var w := 70.0 + float(i % 3) * 10.0
+		var body := far if i % 2 == 0 else near
+		_poly(env, "Tower%d" % i, body, [
+			Vector2(x, 250), Vector2(x + w, 250), Vector2(x + w, 250.0 - h + 28.0),
+			Vector2(x + w * 0.72, 250.0 - h), Vector2(x + w * 0.28, 250.0 - h), Vector2(x, 250.0 - h + 28.0),
+		], -5)
+		_sprite(env, "Facade%d" % i, "window", Color(1, 1, 1, 0.9), Rect2(x + 6, 250.0 - h + 36.0, w - 12.0, h - 70.0), -4)
+		if i % 3 == 0:
+			_sprite(env, "GlowAntenna%d" % i, "neon", Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.9), Rect2(x + w * 0.42, 250.0 - h - 28.0, 6, 28), -3)
+	_poly(env, "Bridge", Color(0.2, 0.24, 0.32, 0.85), [
+		Vector2(-520, 210), Vector2(520, 198), Vector2(520, 214), Vector2(-520, 226),
+	], -3)
+	_sprite(env, "GlowMoon", "neon", Color(0.85, 0.92, 1, 0.55), Rect2(430, -250, 72, 72), -5)
 
 
 static func _neon(env: Node2D, theme: Dictionary) -> void:
-	var wall := Color(0.08, 0.03, 0.12, 0.95)
-	var pink := Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.9)
-	var cyan := Color(0.35, 0.95, 1.0, 0.8)
+	var wall := Color(0.1, 0.05, 0.14, 1)
 	for i in 5:
-		var x := -700.0 + float(i) * 320.0
-		var h := 220.0 + float(i % 2) * 80.0
-		_rect(env, "Block%d" % i, wall, x, 80.0 - h, 180.0, h, -5)
-		_rect(env, "Sign%d" % i, pink if i % 2 == 0 else cyan, x + 24.0, 40.0 - h * 0.45, 120.0, 16.0, -3)
-		_rect(env, "Drop%d" % i, cyan if i % 2 == 0 else pink, x + 150.0, 20.0 - h * 0.3, 8.0, 70.0, -3)
-		_rect(env, "Tank%d" % i, Color(0.16, 0.08, 0.2, 0.95), x + 70.0, 70.0, 36.0, 28.0, -2)
-		_disc(env, "TankCap%d" % i, pink, Vector2(x + 88.0, 68.0), 16.0, -2)
-	_rect(env, "Roofline", Color(0.12, 0.05, 0.16, 0.9), -760, 150, 1520, 18, -4)
+		var x := -760.0 + float(i) * 340.0
+		var h := 240.0 + float(i % 2) * 90.0
+		_poly(env, "Block%d" % i, wall, [
+			Vector2(x, 160), Vector2(x + 200, 160), Vector2(x + 200, 160.0 - h),
+			Vector2(x + 150, 140.0 - h), Vector2(x + 40, 140.0 - h), Vector2(x, 160.0 - h),
+		], -5)
+		_sprite(env, "Facade%d" % i, "window", Color(1, 0.85, 1, 0.85), Rect2(x + 16, 180.0 - h, 168, h - 80), -4)
+		var sign := Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.95) if i % 2 == 0 else Color(0.35, 0.95, 1, 0.95)
+		_sprite(env, "GlowSign%d" % i, "neon", sign, Rect2(x + 28, 90.0 - h * 0.35, 140, 22), -3)
+		_sprite(env, "GlowDrop%d" % i, "neon", Color(0.4, 1, 1, 0.8) if i % 2 == 0 else sign, Rect2(x + 168, 40.0 - h * 0.2, 10, 80), -3)
+		_sprite(env, "Tank%d" % i, "metal", Color(0.7, 0.55, 0.75, 1), Rect2(x + 70, 90, 48, 36), -2)
+	_sprite(env, "Roofline", "metal", Color(0.35, 0.18, 0.4, 1), Rect2(-820, 150, 1640, 16), -4)
 
 
 static func _foundry(env: Node2D, theme: Dictionary) -> void:
-	var iron := Color(0.22, 0.12, 0.08, 0.95)
-	var heat := Color(theme.trim.r, theme.trim.g * 0.45, 0.08, 0.85)
-	_rect(env, "Molten", heat, -820, 250, 1640, 70, -6)
+	_sprite(env, "Molten", "neon", Color(theme.trim.r, theme.trim.g * 0.4, 0.08, 0.9), Rect2(-860, 250, 1720, 80), -6)
+	_sprite(env, "BrickWall", "brick", Color(0.7, 0.4, 0.28, 0.95), Rect2(-860, -160, 1720, 280), -6)
 	for i in 4:
-		var x := -520.0 + float(i) * 320.0
-		_rect(env, "Stack%d" % i, iron, x, -80, 70, 340, -4)
-		_rect(env, "Band%d" % i, heat, x - 6, 40, 82, 12, -3)
-		_rect(env, "Cap%d" % i, Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.7), x - 10, -96, 90, 18, -3)
-		_disc(env, "Gear%d" % i, Color(0.45, 0.28, 0.12, 0.8), Vector2(x + 160, 40), 28, -3)
-	_rect(env, "Pipe", iron, -700, 120, 1400, 14, -2)
-	_rect(env, "PipeLow", Color(0.3, 0.16, 0.1, 0.9), -700, 180, 1400, 10, -2)
+		var x := -540.0 + float(i) * 340.0
+		_poly(env, "Stack%d" % i, Color(0.22, 0.12, 0.08, 1), [
+			Vector2(x, 240), Vector2(x + 86, 240), Vector2(x + 74, -40), Vector2(x + 12, -40),
+		], -4)
+		_sprite(env, "StackSkin%d" % i, "brick", Color(0.85, 0.55, 0.35, 1), Rect2(x + 8, -20, 70, 250), -3)
+		_sprite(env, "GlowBand%d" % i, "neon", Color(1, 0.45, 0.1, 0.95), Rect2(x - 4, 30, 94, 16), -2)
+		_poly(env, "Cap%d" % i, Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.85), [
+			Vector2(x - 8, -40), Vector2(x + 94, -40), Vector2(x + 78, -70), Vector2(x + 8, -70),
+		], -3)
+		_sprite(env, "Gear%d" % i, "metal", Color(0.75, 0.5, 0.28, 0.95), Rect2(x + 140, 10, 64, 64), -3)
+	_sprite(env, "Pipe", "metal", Color(0.55, 0.35, 0.22, 1), Rect2(-720, 110, 1440, 18), -2)
+	_sprite(env, "GlowPipe", "neon", Color(1, 0.55, 0.15, 0.7), Rect2(-720, 168, 1440, 8), -2)
 
 
 static func _pier(env: Node2D, theme: Dictionary) -> void:
-	var wood := Color(0.16, 0.12, 0.22, 0.92)
-	var water := Color(theme.accent.r, theme.accent.g, theme.accent.b, 0.28)
-	_rect(env, "Water", water, -980, 230, 1960, 260, -6)
+	_sprite(env, "Water", "water", Color(0.45, 0.4, 1, 0.75), Rect2(-980, 250, 1960, 300), -6)
 	for i in 4:
-		_rect(env, "Wave%d" % i, Color(0.55, 0.4, 1.0, 0.18), -900, 250 + i * 28, 1800, 6, -5)
-	_disc(env, "Moon", Color(0.75, 0.7, 1.0, 0.45), Vector2(-420, -200), 48, -5)
-	for i in 14:
-		_disc(env, "Star%d" % i, Color(0.9, 0.9, 1.0, 0.55), Vector2(-560.0 + float(i) * 86.0, -260.0 + float(i % 3) * 40.0), 2.5, -4)
+		_sprite(env, "GlowWave%d" % i, "water", Color(0.7, 0.55, 1, 0.35), Rect2(-900, 270 + i * 36, 1800, 8), -5)
+	_sprite(env, "GlowMoon", "neon", Color(0.75, 0.7, 1, 0.6), Rect2(-470, -240, 90, 90), -5)
+	for i in 12:
+		_sprite(env, "Star%d" % i, "neon", Color(0.9, 0.9, 1, 0.7), Rect2(-560.0 + float(i) * 96.0, -280.0 + float(i % 3) * 36.0, 4, 4), -4)
+	_poly(env, "CliffL", Color(0.08, 0.06, 0.14, 1), [
+		Vector2(-980, 260), Vector2(-620, 260), Vector2(-700, -80), Vector2(-980, -160),
+	], -5)
+	_poly(env, "CliffR", Color(0.07, 0.05, 0.12, 1), [
+		Vector2(620, 260), Vector2(980, 260), Vector2(980, -140), Vector2(700, -40),
+	], -5)
 	for i in 7:
 		var x := -540.0 + float(i) * 180.0
-		_rect(env, "Post%d" % i, wood, x, 80, 16, 220, -3)
-		_rect(env, "Cap%d" % i, Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.7), x - 8, 72, 32, 10, -2)
-	_rect(env, "Beam", wood, -620, 110, 1240, 8, -2)
-	_rect(env, "Planks", Color(0.2, 0.16, 0.28, 0.55), -640, 200, 1280, 22, -4)
+		_sprite(env, "Post%d" % i, "wood", Color(0.7, 0.6, 0.8, 1), Rect2(x, 70, 18, 240), -3)
+		_sprite(env, "GlowCap%d" % i, "neon", Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.8), Rect2(x - 8, 62, 34, 12), -2)
+	_sprite(env, "Beam", "wood", Color(0.65, 0.55, 0.75, 1), Rect2(-640, 100, 1280, 14), -2)
+	_sprite(env, "Planks", "wood", Color(0.55, 0.48, 0.7, 0.7), Rect2(-660, 210, 1320, 28), -4)
+	_sprite(env, "GlowRift", "neon", Color(0.55, 0.3, 1, 0.45), Rect2(-40, -20, 80, 80), -3)
 
 
 static func _courtyard(env: Node2D, theme: Dictionary) -> void:
-	var stone := Color(0.28, 0.1, 0.08, 0.92)
-	var ember := Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.75)
-	_rect(env, "Wall", stone, -760, -40, 1520, 200, -5)
-	_rect(env, "Coping", ember, -760, -52, 1520, 14, -4)
-	_poly(env, "Arch", Color(0.16, 0.05, 0.04, 0.9), [
-		Vector2(-80, 160), Vector2(-80, 20), Vector2(0, -40), Vector2(80, 20), Vector2(80, 160),
+	_sprite(env, "Wall", "stone", Color(0.85, 0.45, 0.32, 0.95), Rect2(-820, -80, 1640, 240), -5)
+	_sprite(env, "Coping", "brick", Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.9), Rect2(-820, -96, 1640, 18), -4)
+	_poly(env, "Arch", Color(0.2, 0.08, 0.06, 0.95), [
+		Vector2(-110, 160), Vector2(-110, 10), Vector2(-70, -30), Vector2(0, -58),
+		Vector2(70, -30), Vector2(110, 10), Vector2(110, 160),
+		Vector2(70, 160), Vector2(70, 24), Vector2(0, -16), Vector2(-70, 24), Vector2(-70, 160),
 	], -3)
-	for i in 9:
-		var x := -560.0 + float(i) * 140.0
-		_poly(env, "Lantern%d" % i, ember, [
-			Vector2(x, -10), Vector2(x + 14, -24), Vector2(x + 28, -10), Vector2(x + 14, 8),
-		], -2)
-		_rect(env, "String%d" % i, Color(0.4, 0.16, 0.08, 0.8), x + 12, -40, 140, 3, -2)
 	for i in 8:
-		_rect(env, "Tile%d" % i, Color(0.4, 0.16, 0.1, 0.35), -480.0 + float(i) * 120.0, 200, 70, 8, -4)
+		var x := -560.0 + float(i) * 150.0
+		_poly(env, "Lantern%d" % i, Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.35), [
+			Vector2(x, 8), Vector2(x + 18, -16), Vector2(x + 36, 8), Vector2(x + 18, 28),
+		], -2)
+		_sprite(env, "GlowLantern%d" % i, "neon", Color(1, 0.62, 0.28, 0.95), Rect2(x + 8, -8, 20, 24), -1)
+		_sprite(env, "String%d" % i, "wood", Color(0.45, 0.22, 0.12, 0.9), Rect2(x + 16, -28, 140, 4), -2)
+	for i in 9:
+		_sprite(env, "Tile%d" % i, "stone", Color(0.9, 0.5, 0.32, 0.4), Rect2(-500.0 + float(i) * 110.0, 210, 70, 12), -4)
+	_sprite(env, "GlowBrazierL", "neon", Color(1, 0.4, 0.15, 0.8), Rect2(-430, 40, 36, 28), -2)
+	_sprite(env, "GlowBrazierR", "neon", Color(1, 0.45, 0.18, 0.8), Rect2(390, 40, 36, 28), -2)
 
 
 static func _dojo(env: Node2D, theme: Dictionary) -> void:
-	var post := Color(0.12, 0.16, 0.14, 0.95)
-	var mat := Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.22)
-	_rect(env, "BackWall", Color(0.08, 0.1, 0.09, 0.9), -820, -180, 1640, 280, -6)
-	_rect(env, "Banner", Color(0.2, 0.45, 0.28, 0.55), -120, -140, 240, 70, -4)
-	for i in range(-7, 8):
-		_rect(env, "GridV%d" % (i + 7), mat, float(i) * 90.0, -160, 2, 420, -5)
+	_sprite(env, "BackWall", "wood", Color(0.35, 0.45, 0.38, 0.95), Rect2(-860, -200, 1720, 320), -6)
+	_sprite(env, "Floor", "grid", Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.35), Rect2(-700, 40, 1400, 280), -5)
+	_sprite(env, "Banner", "neon", Color(0.25, 0.7, 0.4, 0.7), Rect2(-140, -160, 280, 80), -4)
 	_poly(env, "Ring", Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.28), [
-		Vector2(-260, 210), Vector2(-180, 160), Vector2(180, 160), Vector2(260, 210),
-		Vector2(180, 260), Vector2(-180, 260),
+		Vector2(-280, 220), Vector2(-190, 160), Vector2(190, 160), Vector2(280, 220),
+		Vector2(190, 280), Vector2(-190, 280),
 	], -4)
-	for x in [-620.0, 600.0]:
-		_rect(env, "Post%.0f" % x, post, x, -20, 22, 260, -3)
-		_rect(env, "Cap%.0f" % x, Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.7), x - 8, -36, 38, 16, -2)
+	for x in [-640.0, 610.0]:
+		_sprite(env, "Post%.0f" % x, "wood", Color(0.4, 0.5, 0.42, 1), Rect2(x, -30, 26, 280), -3)
+		_sprite(env, "GlowCap%.0f" % x, "neon", Color(theme.trim.r, theme.trim.g, theme.trim.b, 0.75), Rect2(x - 8, -48, 42, 16), -2)
+	_sprite(env, "GlowSkylight", "neon", Color(0.7, 1, 0.8, 0.35), Rect2(-180, -220, 360, 40), -3)
+	_sprite(env, "Beam", "wood", Color(0.28, 0.36, 0.3, 1), Rect2(-860, -210, 1720, 22), -3)
+	_sprite(env, "ScreenL", "grid", Color(0.2, 0.45, 0.32, 0.55), Rect2(-520, -120, 160, 140), -4)
+	_sprite(env, "ScreenR", "grid", Color(0.2, 0.45, 0.32, 0.55), Rect2(360, -120, 160, 140), -4)
+	_sprite(env, "Mat", "grid", Color(0.15, 0.35, 0.22, 0.45), Rect2(-220, 150, 440, 90), -4)
+	_sprite(env, "GlowLine", "neon", Color(0.45, 0.95, 0.6, 0.55), Rect2(-640, 36, 1280, 6), -2)

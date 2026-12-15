@@ -23,17 +23,19 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 48.0
-offset_top = 40.0
-offset_right = -48.0
-offset_bottom = -148.0
-clip_contents = true
+offset_left = 28.0
+offset_top = 12.0
+offset_right = -28.0
+offset_bottom = -168.0
+clip_contents = false
 
 [node name="Title" type="Label" parent="VBox"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
 theme_override_font_sizes/font_size = 32
-text = "Fighter Select"
+text = "Choose Your Fighter"
+clip_text = false
 
 [node name="Panels" type="HBoxContainer" parent="VBox"]
 layout_mode = 2
@@ -79,8 +81,9 @@ mouse_filter = 2
 
 [node name="Detail" type="Label" parent="VBox"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
-autowrap_mode = 2
+autowrap_mode = 3
 
 [node name="ReadyLabel" type="Label" parent="VBox"]
 unique_name_in_owner = true
@@ -93,9 +96,9 @@ anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 48.0
-offset_top = -132.0
-offset_right = -48.0
+offset_left = 28.0
+offset_top = -148.0
+offset_right = -28.0
 offset_bottom = -52.0
 theme_override_constants/separation = 16
 alignment = 1

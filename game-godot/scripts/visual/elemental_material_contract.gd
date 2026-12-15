@@ -94,6 +94,10 @@ static func identity_colors(fighter_id: String) -> Dictionary:
 	var rim := color_from_arr(entry.get("rim"), accent)
 	var tile_primary := color_from_arr(entry.get("tile_primary"), Color(core.r, core.g, core.b, 1.0))
 	var tile_accent := color_from_arr(entry.get("tile_accent"), Color(accent.r, accent.g, accent.b, 1.0))
+	var tile_depth := color_from_arr(entry.get("tile_depth"), tile_primary)
+	var plate_alpha := -1.0
+	if entry.has("tile_plate_alpha"):
+		plate_alpha = float(entry.get("tile_plate_alpha"))
 	return {
 		"core": core,
 		"structure": structure,
@@ -101,7 +105,9 @@ static func identity_colors(fighter_id: String) -> Dictionary:
 		"emission": emission,
 		"rim": rim,
 		"tile_primary": tile_primary,
+		"tile_depth": tile_depth,
 		"tile_accent": tile_accent,
+		"tile_plate_alpha": plate_alpha,
 		"element": str(entry.get("element", "")),
 		"roygbiv_family": str(entry.get("roygbiv_family", "")),
 		"family_hue_deg": float(entry.get("family_hue_deg", 0.0)),
