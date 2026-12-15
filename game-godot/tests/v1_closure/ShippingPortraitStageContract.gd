@@ -34,6 +34,7 @@ func check(ok: bool, label: String) -> void:
 func _run() -> void:
 	var gs = root.get_node("GameState")
 	check(gs.shipping_stage_ids().size() == 6, "shipping_stage_count")
+	var motifs: Array = []
 	for stage_id in STAGES:
 		var data: Dictionary = gs.load_stage(stage_id)
 		var stage := Node2D.new()
@@ -46,6 +47,11 @@ func _run() -> void:
 			check(str(env.get_meta("environment_pass", "")) == "SHIPPING_AUTHORED_SCENERY", stage_id + ":environment_pass")
 			check(bool(env.get_meta("textured", false)), stage_id + ":textured")
 			check(env.get_node_or_null("LightMotion") != null, stage_id + ":light_motion")
+			check(str(env.get_meta("identity_stage_id", "")) == stage_id, stage_id + ":identity_stage")
+			var plate := env.get_node_or_null("IdentityPlate")
+			check(plate is Label and str((plate as Label).text) == str(env.get_meta("identity_display_name", "")), stage_id + ":identity_plate")
+			check(env.get_node_or_null("IdentityLandmark") is Polygon2D, stage_id + ":identity_landmark")
+			check(str(env.get_meta("identity_motif", "")) != "", stage_id + ":identity_motif")
 			var textured := false
 			for child in env.get_children():
 				if child is Sprite2D and (child as Sprite2D).texture != null:
@@ -54,6 +60,11 @@ func _run() -> void:
 		_check_platforms(stage, data, stage_id)
 		var card: Dictionary = StagePresentation.card_for_stage(stage_id, data)
 		check(card.get("HUMAN_ART_APPROVED", true) == false, stage_id + ":presentation_art_false")
+		if env != null:
+			check(str(env.get_meta("identity_display_name", "")) == str(card.get("display_name", "")), stage_id + ":identity_name")
+			var motif := str(env.get_meta("identity_motif", ""))
+			check(not motifs.has(motif), stage_id + ":motif_unique")
+			motifs.append(motif)
 		check(str(built.get("stage_id", "")) == stage_id, stage_id + ":built_id")
 		stage.free()
 	check(Shipping.covers("skyline-arena") and not Shipping.covers("titans-divide"), "shipping_cover_filter")

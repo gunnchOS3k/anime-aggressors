@@ -64,11 +64,78 @@ static func install(root: Node2D, stage_id: String, theme: Dictionary, reduce_mo
 			_courtyard(env, theme)
 		"training-grid":
 			_dojo(env, theme)
+	_identity(env, stage_id, theme)
 	var motion := _Motion.new()
 	motion.name = "LightMotion"
 	env.add_child(motion)
 	motion.configure(reduce_motion)
 	return env
+
+
+static func _identity(env: Node2D, stage_id: String, theme: Dictionary) -> void:
+	var names := {
+		"training-grid": "Training Grid",
+		"skyline-arena": "Skyline Arena",
+		"neon-rooftops": "Neon Rooftops",
+		"cascade-foundry": "Cascade Foundry",
+		"void-pier": "Void Pier",
+		"ember-courtyard": "Ember Courtyard",
+	}
+	var motifs := {
+		"training-grid": "dojo-roof",
+		"skyline-arena": "spire",
+		"neon-rooftops": "sign-tooth",
+		"cascade-foundry": "stack",
+		"void-pier": "pylon",
+		"ember-courtyard": "lantern-diamond",
+	}
+	env.set_meta("identity_stage_id", stage_id)
+	env.set_meta("identity_motif", str(motifs[stage_id]))
+	env.set_meta("identity_display_name", str(names[stage_id]))
+	var plate := Label.new()
+	plate.name = "IdentityPlate"
+	plate.text = str(names[stage_id])
+	plate.position = Vector2(-210, -292)
+	plate.z_index = -1
+	plate.add_theme_font_size_override("font_size", 32)
+	plate.add_theme_color_override("font_color", Color(0.96, 0.95, 0.9, 0.94))
+	env.add_child(plate)
+	var trim: Color = theme.get("trim", Color(0.8, 0.8, 0.8))
+	_sprite(env, "IdentityWash", "neon", Color(trim.r, trim.g, trim.b, 0.28), Rect2(-860, -318, 1720, 28), -2)
+	_landmark(env, stage_id, trim)
+
+
+static func _landmark(env: Node2D, stage_id: String, trim: Color) -> void:
+	var ink := Color(trim.r, trim.g, trim.b, 0.9)
+	match stage_id:
+		"training-grid":
+			_poly(env, "IdentityLandmark", ink, [
+				Vector2(-760, 40), Vector2(-700, 40), Vector2(-700, -150), Vector2(-620, -170),
+				Vector2(-540, -150), Vector2(-540, 40), Vector2(-480, 40), Vector2(-480, -40),
+				Vector2(-760, -40),
+			], -3)
+		"skyline-arena":
+			_poly(env, "IdentityLandmark", ink, [
+				Vector2(620, 80), Vector2(668, 80), Vector2(656, -210), Vector2(644, -250), Vector2(632, -210),
+			], -3)
+		"neon-rooftops":
+			_poly(env, "IdentityLandmark", ink, [
+				Vector2(-820, -40), Vector2(-760, -110), Vector2(-700, -40), Vector2(-640, -110),
+				Vector2(-580, -40), Vector2(-560, -20), Vector2(-840, -20),
+			], -3)
+		"cascade-foundry":
+			_poly(env, "IdentityLandmark", ink, [
+				Vector2(700, 120), Vector2(760, 120), Vector2(748, -80), Vector2(790, -80),
+				Vector2(770, -120), Vector2(690, -120), Vector2(670, -80), Vector2(712, -80),
+			], -3)
+		"void-pier":
+			_poly(env, "IdentityLandmark", ink, [
+				Vector2(-860, 60), Vector2(-820, 60), Vector2(-834, -180), Vector2(-900, -150), Vector2(-846, -120),
+			], -3)
+		"ember-courtyard":
+			_poly(env, "IdentityLandmark", ink, [
+				Vector2(760, 20), Vector2(800, -40), Vector2(840, 20), Vector2(800, 70),
+			], -3)
 
 
 static func _texture(kind: String) -> Texture2D:
