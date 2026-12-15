@@ -3,6 +3,7 @@ extends RefCounted
 ## Geometry + procedural environment set-dressing are PROCEDURAL_FINAL (not greybox). Painted remasters optional.
 
 const _ProceduralAudio = preload("res://scripts/audio/procedural_audio_bank.gd")
+const _ShippingEnv = preload("res://scripts/battle/shipping_stage_environment.gd")
 
 const THEMES := {
 	"skyline-arena": {
@@ -496,7 +497,12 @@ static func _add_preview_plane(root: Node2D, stage_data: Dictionary) -> void:
 	sprite.texture = tex
 	sprite.centered = true
 	sprite.position = Vector2(0, -40)
-	sprite.modulate = Color(1, 1, 1, 0.35)
+	## Shipping battles draw ShippingEnvironment. The SVG stays the select thumbnail.
+	var stage_id := str(stage_data.get("id", ""))
+	if _ShippingEnv.covers(stage_id):
+		sprite.visible = false
+	else:
+		sprite.modulate = Color(1, 1, 1, 0.35)
 	sprite.z_index = -19
 	var sz := tex.get_size()
 	if sz.x > 0.0:
@@ -507,6 +513,9 @@ static func _add_preview_plane(root: Node2D, stage_data: Dictionary) -> void:
 
 static func _add_environment_setdress(root: Node2D, stage_id: String, theme: Dictionary, perf_tier: String, reduce_motion: bool) -> void:
 	## Distinct non-greybox silhouettes per stage (buildings / neon / stacks / piers / lanterns / grid).
+	if _ShippingEnv.covers(stage_id):
+		_ShippingEnv.install(root, stage_id, theme, reduce_motion)
+		return
 	var count := 6 if perf_tier == "high" else (4 if perf_tier == "medium" else 2)
 	match stage_id:
 		"skyline-arena":

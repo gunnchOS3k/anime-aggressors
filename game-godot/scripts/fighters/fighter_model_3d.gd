@@ -252,6 +252,7 @@ func configure(fighter_data: Dictionary, body_variant: String = "") -> bool:
 		heal_visibility_if_needed()
 		if not is_visible_renderable_body():
 			refresh_viewport_texture(true)
+	_apply_context_display_contract()
 	call_deferred("_deferred_finalize_display")
 	_PresentationCache.register_live(self, _presentation_context, _fighter_id, _configure_generation)
 	return _loaded
@@ -570,11 +571,13 @@ func truth_flags() -> Dictionary:
 func set_presentation_context(context: String) -> void:
 	_presentation_context = _PresentationContext.normalize_context(context)
 	_select_mode = _presentation_context in [
+		_PresentationContext.CTX_SELECT_CARD,
 		_PresentationContext.CTX_SELECT_PREVIEW,
 		_PresentationContext.CTX_SHOWCASE,
 		_PresentationContext.CTX_VERSUS,
 		_PresentationContext.CTX_MATCH_START,
 		_PresentationContext.CTX_MOVE_PREVIEW,
+		_PresentationContext.CTX_VICTORY,
 	]
 	_apply_context_display_contract()
 	if _material_controller and _material_controller.has_method("set_presentation_context"):
@@ -1013,12 +1016,22 @@ func get_presentation_trace() -> Dictionary:
 	return _last_presentation.duplicate() if typeof(_last_presentation) == TYPE_DICTIONARY else {}
 
 
+func contract_viewport_size() -> Vector2i:
+	var contract: Dictionary = _PresentationContext.display_contract(_presentation_context)
+	var size: Vector2i = contract.get("viewport_size", VIEWPORT_SIZE)
+	if size.x < 8 or size.y < 8:
+		return VIEWPORT_SIZE
+	return size
+
+
 func capture_portrait_image() -> Image:
-	refresh_viewport_texture(true)
-	if _viewport == null or DisplayServer.get_name() == "headless":
+	## Read the framebuffer that already rendered. Resizing here clears the portrait.
+	if _viewport == null or not is_instance_valid(_viewport):
+		return null
+	if not viewport_pixel_read_supported():
 		return null
 	var tex: Texture2D = _viewport.get_texture()
-	if tex == null:
+	if tex == null or not tex.get_rid().is_valid() or tex.get_width() <= 0 or tex.get_height() <= 0:
 		return null
 	return tex.get_image()
 
@@ -1294,7 +1307,7 @@ func _build_viewport() -> void:
 		return
 	_viewport = SubViewport.new()
 	_viewport.name = "Fighter3DViewport_%s" % str(get_instance_id())
-	_viewport.size = VIEWPORT_SIZE
+	_viewport.size = contract_viewport_size()
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -1745,7 +1758,9 @@ func refresh_viewport_texture(force: bool = false) -> void:
 		if bank != self:
 			remove_child(_viewport)
 			bank.add_child(_viewport)
-	_viewport.size = VIEWPORT_SIZE
+	var vp_size := contract_viewport_size()
+	if _viewport.size != vp_size:
+		_viewport.size = vp_size
 	var tex := _viewport.get_texture()
 	if force or _display.texture == null or _display.texture != tex:
 		_display.texture = tex

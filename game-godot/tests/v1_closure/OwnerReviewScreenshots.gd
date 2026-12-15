@@ -2,6 +2,7 @@ extends SceneTree
 ## Windowed (not headless): captures owner-review PNGs from the shipping scenes.
 ##   --shots=<absolute dir>   output directory
 ##   --set=locked             Main Menu and Fighter Select on the current profile
+##   --set=portraits          Earned Fighter Select only, after ten baked tiles.
 ##   --set=earned             Fighter Select, Yin vs Yang, Rosamere vs Ember Vale,
 ##                            Rosamere Training. Loads the signed journey save
 ##                            unless --campaign-save= names another file.
@@ -18,6 +19,7 @@ var shot_set := "locked"
 var campaign_save := ""
 var written: Array = []
 var roster_ids: Array = []
+var portraits_ok := true
 var router
 var state
 
@@ -38,6 +40,22 @@ func settle(n: int) -> void:
 	for i in range(n):
 		await process_frame
 	await RenderingServer.frame_post_draw
+
+
+func wait_roster_portraits() -> bool:
+	## Earned and fresh selects must show baked collectible tiles, not the stick fallback.
+	var baked := 0
+	var expected := 0
+	for _i in 900:
+		await process_frame
+		if current_scene != null and current_scene.has_method("roster_portrait_baked_count"):
+			baked = int(current_scene.roster_portrait_baked_count())
+			expected = int(current_scene.get("_tiles").size()) if current_scene.get("_tiles") != null else 0
+			if current_scene.has_method("roster_portraits_baked") and current_scene.roster_portraits_baked():
+				break
+	await RenderingServer.frame_post_draw
+	print("ROSTER_PORTRAITS baked=", baked, " expected=", expected)
+	return expected > 0 and baked == expected
 
 
 func shot(name: String) -> void:
@@ -102,17 +120,17 @@ func _run() -> void:
 	DisplayServer.window_set_size(Vector2i(1280, 720))
 	router = root.get_node("SceneRouter")
 	state = root.get_node("GameState")
-	if shot_set == "earned" and campaign_save.is_empty():
+	if shot_set in ["earned", "portraits"] and campaign_save.is_empty():
 		campaign_save = EARNED_JOURNEY_SAVE
 	if not campaign_save.is_empty():
-		if shot_set == "earned" and not FileAccess.file_exists(campaign_save):
+		if shot_set in ["earned", "portraits"] and not FileAccess.file_exists(campaign_save):
 			push_error("earned_save_missing:" + campaign_save)
 			router.quit_game(3)
 			return
 		var campaign = root.get_node("CampaignRuntime")
 		campaign.save_path = campaign_save
 		campaign.load_progress()
-		if shot_set == "earned":
+		if shot_set in ["earned", "portraits"]:
 			var yin := bool(campaign.progress.get("yin_unlocked", false))
 			var yang := bool(campaign.progress.get("yang_unlocked", false))
 			var rosa := bool(campaign.progress.get("rosamere_unlocked", false))
@@ -122,14 +140,32 @@ func _run() -> void:
 				push_error("earned_profile_missing_authenticated_unlocks")
 				router.quit_game(3)
 				return
-	if shot_set == "locked":
+	if shot_set == "portraits":
+		router.go("fighter_select")
+		if await wait_scene("FighterSelectScene.tscn"):
+			if current_scene.has_method("reload_selectable_roster"):
+				current_scene.reload_selectable_roster()
+			var shown: Variant = current_scene.get("_roster")
+			if not shown is Array or shown.size() != 10 or "rosamere" not in shown:
+				push_error("earned_select_showing:%s" % [shown])
+				router.quit_game(3)
+				return
+			await settle(12)
+			if not await wait_roster_portraits():
+				portraits_ok = false
+				push_error("earned_roster_portraits_incomplete")
+			await shot("03_fighter_select_earned_ten")
+	elif shot_set == "locked":
 		router.go("main_menu")
 		if await wait_scene("MainMenuScene.tscn"):
 			await settle(60)
 			await shot("01_main_menu")
 		router.go("fighter_select")
 		if await wait_scene("FighterSelectScene.tscn"):
-			await settle(60)
+			await settle(30)
+			if not await wait_roster_portraits():
+				portraits_ok = false
+				push_error("fresh_roster_portraits_incomplete")
 			await shot("02_fighter_select_fresh_profile_seven")
 	else:
 		router.go("fighter_select")
@@ -141,7 +177,10 @@ func _run() -> void:
 				push_error("earned_select_showing:%s" % [shown])
 				router.quit_game(3)
 				return
-			await settle(60)
+			await settle(20)
+			if not await wait_roster_portraits():
+				portraits_ok = false
+				push_error("earned_roster_portraits_incomplete")
 			await shot("03_fighter_select_earned_ten")
 			if current_scene.has_method("reload_selectable_roster"):
 				var rose_at: int = roster_ids.find("rosamere")
@@ -163,5 +202,5 @@ func _run() -> void:
 		if await wait_scene("TrainingBattleScene.tscn"):
 			await settle(180)
 			await shot("06_training_rosamere")
-	print("OWNER_REVIEW_SCREENSHOTS set=", shot_set, " written=", written.size(), " ", written)
-	router.quit_game(0 if not written.is_empty() else 1)
+	print("OWNER_REVIEW_SCREENSHOTS set=", shot_set, " written=", written.size(), " portraits_ok=", portraits_ok, " ", written)
+	router.quit_game(0 if portraits_ok and not written.is_empty() else 1)

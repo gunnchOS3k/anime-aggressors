@@ -324,6 +324,19 @@ func _sync_collection_controls() -> void:
 		_variant_hint.text = "Same fighter. Living Legends is provisional."
 
 
+func roster_portrait_baked_count() -> int:
+	var baked := 0
+	for tile in _tiles:
+		var sil := tile.get_node_or_null("VBox/Silhouette") as Control
+		if sil != null and sil.has_method("portrait_is_baked") and bool(sil.portrait_is_baked()):
+			baked += 1
+	return baked
+
+
+func roster_portraits_baked() -> bool:
+	return not _tiles.is_empty() and roster_portrait_baked_count() == _tiles.size()
+
+
 func _rebake_tiles() -> void:
 	for i in _tiles.size():
 		var tile: Button = _tiles[i]
