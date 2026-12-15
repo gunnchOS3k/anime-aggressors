@@ -1,4 +1,4 @@
-import { inviteUrlForToken, redeemInvite, type InviteRecord } from "./index.js";
+import { inviteUrlForToken, redeemInvite, type InviteRecord } from "./index.ts";
 
 /**
  * Maps an opaque invite token onto an existing PartyLink session id.

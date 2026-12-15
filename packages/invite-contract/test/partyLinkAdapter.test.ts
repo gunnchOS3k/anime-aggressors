@@ -6,8 +6,8 @@ import {
   opaqueTokenFromBytes,
   redeemInvite,
   revokeInvite,
-} from "../src/index.js";
-import { ANIME_INVITE_MODE, mapTokenToPartyLinkSession } from "../src/partyLinkAdapter.js";
+} from "../src/index.ts";
+import { ANIME_INVITE_MODE, mapTokenToPartyLinkSession } from "../src/partyLinkAdapter.ts";
 
 const NOW = 1_700_000_000_000;
 const LATER = NOW + 60_000;

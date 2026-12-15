@@ -6,5 +6,8 @@
   "description": "INV-01 shared invitation contract. Pure functions only. Not a gunnchos.com deployment.",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.ts"
   }
 }
