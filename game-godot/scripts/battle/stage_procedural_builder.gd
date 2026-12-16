@@ -376,8 +376,11 @@ static func _add_platform(root: Node2D, p: Dictionary, theme: Dictionary, is_mai
 		Vector2(-w / 2.0, h / 2.0),
 	])
 	if _ShippingEnv.covers(stage_id):
+		vis.name = "PlatformDeck"
 		vis.texture = _ShippingEnv.surface_texture(stage_id)
 		vis.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		# The texture already carries albedo, surface, and roughness. White leaves those pixels intact.
+		vis.color = Color(1, 1, 1, 1)
 		var uvs := PackedVector2Array()
 		for point in vis.polygon:
 			uvs.append(Vector2(point.x * 0.04, point.y * 0.04))

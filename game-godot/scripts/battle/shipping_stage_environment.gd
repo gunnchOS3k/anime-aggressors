@@ -29,7 +29,37 @@ static func surface_texture(stage_id: String) -> Texture2D:
 	var kind := str(spec.get("surface", ""))
 	if kind == "":
 		kind = "stone"
-	return _texture(kind)
+	var albedo := _albedo_color(spec.get("albedo", []))
+	var rough := float(spec.get("roughness", 1.0))
+	var key := "%s|%.4f|%.4f|%.4f|%.4f" % [kind, albedo.r, albedo.g, albedo.b, rough]
+	if _textures.has(key):
+		return _textures[key]
+	var tex := ImageTexture.create_from_image(compose_platform_image(kind, albedo, rough))
+	_textures[key] = tex
+	return tex
+
+
+static func _albedo_color(raw: Variant) -> Color:
+	if raw is Array and (raw as Array).size() >= 3:
+		return Color(float(raw[0]), float(raw[1]), float(raw[2]), 1.0)
+	return Color(0.5, 0.5, 0.5, 1.0)
+
+
+## Platform pixels. Surface picks the pattern, albedo tints it, roughness flattens it and cuts the highlight.
+static func compose_platform_image(surface: String, albedo: Color, roughness: float) -> Image:
+	var detail := _pattern_image(surface)
+	var image := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	var rough := clampf(roughness, 0.0, 1.0)
+	for y in 48:
+		for x in 48:
+			var sample := detail.get_pixel(x, y)
+			var tinted := Color(sample.r * albedo.r, sample.g * albedo.g, sample.b * albedo.b, 1.0)
+			var flat := Color(albedo.r, albedo.g, albedo.b, 1.0)
+			var mixed := tinted.lerp(flat, rough * 0.82)
+			if rough < 0.6 and (x % 12) >= 9:
+				mixed = mixed.lerp(Color(1, 1, 1, 1), (0.6 - rough) * 0.9)
+			image.set_pixel(x, y, mixed)
+	return image
 
 
 static func install(root: Node2D, stage_id: String, theme: Dictionary, reduce_motion: bool = false) -> Node2D:
@@ -108,9 +138,10 @@ static func _landmark(env: Node2D, stage_id: String, trim: Color) -> void:
 	var ink := Color(trim.r, trim.g, trim.b, 0.9)
 	match stage_id:
 		"training-grid":
+			# Outer silhouette. The previous notch crossed the base edge, so triangulation produced no triangles.
 			_poly(env, "IdentityLandmark", ink, [
-				Vector2(-760, 40), Vector2(-700, 40), Vector2(-700, -150), Vector2(-620, -170),
-				Vector2(-540, -150), Vector2(-540, 40), Vector2(-480, 40), Vector2(-480, -40),
+				Vector2(-760, 40), Vector2(-480, 40), Vector2(-480, -40), Vector2(-540, -40),
+				Vector2(-540, -150), Vector2(-620, -170), Vector2(-700, -150), Vector2(-700, -40),
 				Vector2(-760, -40),
 			], -3)
 		"skyline-arena":
@@ -140,6 +171,12 @@ static func _landmark(env: Node2D, stage_id: String, trim: Color) -> void:
 static func _texture(kind: String) -> Texture2D:
 	if _textures.has(kind):
 		return _textures[kind]
+	var tex := ImageTexture.create_from_image(_pattern_image(kind))
+	_textures[kind] = tex
+	return tex
+
+
+static func _pattern_image(kind: String) -> Image:
 	var image := Image.create(48, 48, false, Image.FORMAT_RGBA8)
 	image.fill(Color(1, 1, 1, 1))
 	match kind:
@@ -193,9 +230,7 @@ static func _texture(kind: String) -> Texture2D:
 					image.set_pixel(x, y, Color(0.55, 0.9, 0.62, 1) if line else Color(0.16, 0.2, 0.18, 1))
 		_:
 			image.fill(Color(0.5, 0.5, 0.5, 1))
-	var tex := ImageTexture.create_from_image(image)
-	_textures[kind] = tex
-	return tex
+	return image
 
 
 static func _sprite(parent: Node, node_name: String, kind: String, tint: Color, rect: Rect2, z: int) -> Sprite2D:
