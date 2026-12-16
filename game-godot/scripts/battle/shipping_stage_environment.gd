@@ -5,6 +5,7 @@ extends RefCounted
 ## HUMAN_ART_APPROVED stays false. This is not final art.
 
 const _Motion = preload("res://scripts/battle/shipping_stage_light_motion.gd")
+const _MATERIAL_PATH := "res://data/runtime/shipping_stage_materials.json"
 
 const IDS := [
 	"training-grid",
@@ -16,6 +17,7 @@ const IDS := [
 ]
 
 static var _textures: Dictionary = {}
+static var _materials: Dictionary = {}
 
 
 static func covers(stage_id: String) -> bool:
@@ -23,21 +25,11 @@ static func covers(stage_id: String) -> bool:
 
 
 static func surface_texture(stage_id: String) -> Texture2D:
-	match stage_id:
-		"training-grid":
-			return _texture("grid")
-		"skyline-arena":
-			return _texture("metal")
-		"neon-rooftops":
-			return _texture("metal")
-		"cascade-foundry":
-			return _texture("brick")
-		"void-pier":
-			return _texture("wood")
-		"ember-courtyard":
-			return _texture("stone")
-		_:
-			return _texture("stone")
+	var spec := _stage_material(stage_id)
+	var kind := str(spec.get("surface", ""))
+	if kind == "":
+		kind = "stone"
+	return _texture(kind)
 
 
 static func install(root: Node2D, stage_id: String, theme: Dictionary, reduce_motion: bool = false) -> Node2D:
@@ -50,6 +42,10 @@ static func install(root: Node2D, stage_id: String, theme: Dictionary, reduce_mo
 	env.set_meta("environment_pass", "SHIPPING_AUTHORED_SCENERY")
 	env.set_meta("textured", true)
 	env.set_meta("light_animation", not reduce_motion)
+	var spec := _stage_material(stage_id)
+	env.set_meta("material_surface", str(spec.get("surface", "")))
+	env.set_meta("material_roughness", float(spec.get("roughness", 1.0)))
+	env.set_meta("material_albedo", spec.get("albedo", []))
 	root.add_child(env)
 	match stage_id:
 		"skyline-arena":
@@ -72,29 +68,32 @@ static func install(root: Node2D, stage_id: String, theme: Dictionary, reduce_mo
 	return env
 
 
+static func _stage_material(stage_id: String) -> Dictionary:
+	if _materials.is_empty() and FileAccess.file_exists(_MATERIAL_PATH):
+		var file := FileAccess.open(_MATERIAL_PATH, FileAccess.READ)
+		if file != null:
+			var parsed: Variant = JSON.parse_string(file.get_as_text())
+			file.close()
+			if typeof(parsed) == TYPE_DICTIONARY:
+				_materials = parsed
+	var stages: Variant = _materials.get("stages", {})
+	if typeof(stages) == TYPE_DICTIONARY and (stages as Dictionary).has(stage_id):
+		var row: Variant = (stages as Dictionary)[stage_id]
+		if typeof(row) == TYPE_DICTIONARY:
+			return row
+	return {}
+
+
 static func _identity(env: Node2D, stage_id: String, theme: Dictionary) -> void:
-	var names := {
-		"training-grid": "Training Grid",
-		"skyline-arena": "Skyline Arena",
-		"neon-rooftops": "Neon Rooftops",
-		"cascade-foundry": "Cascade Foundry",
-		"void-pier": "Void Pier",
-		"ember-courtyard": "Ember Courtyard",
-	}
-	var motifs := {
-		"training-grid": "dojo-roof",
-		"skyline-arena": "spire",
-		"neon-rooftops": "sign-tooth",
-		"cascade-foundry": "stack",
-		"void-pier": "pylon",
-		"ember-courtyard": "lantern-diamond",
-	}
+	var spec := _stage_material(stage_id)
+	var display_name := str(spec.get("displayName", stage_id))
+	var motif := str(spec.get("motif", ""))
 	env.set_meta("identity_stage_id", stage_id)
-	env.set_meta("identity_motif", str(motifs[stage_id]))
-	env.set_meta("identity_display_name", str(names[stage_id]))
+	env.set_meta("identity_motif", motif)
+	env.set_meta("identity_display_name", display_name)
 	var plate := Label.new()
 	plate.name = "IdentityPlate"
-	plate.text = str(names[stage_id])
+	plate.text = display_name
 	plate.position = Vector2(-210, -292)
 	plate.z_index = -1
 	plate.add_theme_font_size_override("font_size", 32)

@@ -1,0 +1,56 @@
+{
+  "schema": "shipping_stage_materials_v1",
+  "HUMAN_ART_APPROVED": false,
+  "runtime_class": "IN_ENGINE_AUTHORED",
+  "note": "Surface, albedo, and roughness for the six shipping stages. Landmark polygons stay in shipping_stage_environment.gd. Platform positions stay in each stage JSON. No gold identity hex is defined.",
+  "stages": {
+    "training-grid": {
+      "displayName": "Training Grid",
+      "motif": "dojo-roof",
+      "surface": "grid",
+      "albedo": [0.16, 0.2, 0.18],
+      "roughness": 0.86,
+      "plate": [0.96, 0.95, 0.9, 0.94]
+    },
+    "skyline-arena": {
+      "displayName": "Skyline Arena",
+      "motif": "spire",
+      "surface": "metal",
+      "albedo": [0.55, 0.58, 0.62],
+      "roughness": 0.32,
+      "plate": [0.96, 0.95, 0.9, 0.94]
+    },
+    "neon-rooftops": {
+      "displayName": "Neon Rooftops",
+      "motif": "sign-tooth",
+      "surface": "neon",
+      "albedo": [0.95, 0.22, 0.72],
+      "roughness": 0.18,
+      "plate": [0.96, 0.95, 0.9, 0.94]
+    },
+    "cascade-foundry": {
+      "displayName": "Cascade Foundry",
+      "motif": "stack",
+      "surface": "brick",
+      "albedo": [0.62, 0.38, 0.28],
+      "roughness": 0.9,
+      "plate": [0.96, 0.95, 0.9, 0.94]
+    },
+    "void-pier": {
+      "displayName": "Void Pier",
+      "motif": "pylon",
+      "surface": "wood",
+      "albedo": [0.36, 0.24, 0.18],
+      "roughness": 0.78,
+      "plate": [0.96, 0.95, 0.9, 0.94]
+    },
+    "ember-courtyard": {
+      "displayName": "Ember Courtyard",
+      "motif": "lantern-diamond",
+      "surface": "stone",
+      "albedo": [0.55, 0.42, 0.34],
+      "roughness": 0.94,
+      "plate": [0.96, 0.95, 0.9, 0.94]
+    }
+  }
+}
